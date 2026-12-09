@@ -120,7 +120,7 @@ It only shoots at units it can actually see, and it will use overwatch when it h
 
 ```bash
 git clone <your-repo-url>
-cd pathway-game
+cd pathway-war-game
 npm install
 npm run dev
 ```

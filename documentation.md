@@ -2,7 +2,7 @@
 
 > Working title. This is an original game *inspired by* the turn-based tactics genre (including N-Gage's *Pathway to Glory*). It uses no assets, names, maps, or code from that game.
 
-**Status:** MVP design locked. Engine implementation not started.
+**Status:** MVP design locked. Engine implementation in progress.
 
 ---
 
