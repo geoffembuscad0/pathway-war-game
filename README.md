@@ -1,36 +1,155 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Pathway War Game
 
-## Getting Started
+A single-player, turn-based tactics game built with **Next.js** and **PixiJS**. Command a small squad across a grid battlefield and outmaneuver a CPU-controlled enemy.
 
-First, run the development server:
+> Working title. This is an original game inspired by the turn-based tactics genre, including N-Gage's *Pathway to Glory*. It is not affiliated with that game or its publishers and uses none of its assets, names, or code.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+**Status:** In development (MVP design complete, engine implementation in progress).
+
+---
+
+## How to play
+
+You and the CPU take turns. On your turn, you can give each of your units orders until it runs out of **action points (AP)**. When you are done, end your turn and the CPU takes its turn.
+
+**Win** by eliminating every enemy unit. **Lose** if all of your units are eliminated.
+
+### Your squad
+
+| Unit | HP | Accuracy | Damage | Sight range | Best range |
+|---|---|---|---|---|---|
+| Rifleman | 10 | 70% | 3 | 8 tiles | 5 tiles |
+| Sniper | 8 | 85% | 6 | 12 tiles | 10 tiles |
+
+Each side begins with 3 Riflemen and 1 Sniper. Every unit has **4 AP** per turn.
+
+### Actions
+
+| Action | AP cost | What it does |
+|---|---|---|
+| **Move** | 1 per open tile, 2 per cover tile | Move along a path (up, down, left, right). |
+| **Shoot** | 2 | Fire at an enemy you can see. You can shoot twice per turn with 4 AP. |
+| **Overwatch** | 2 | Ends the unit's turn. It will take one reaction shot at the first enemy that moves into its sight. |
+| **End turn** | 0 | Hand control to the CPU. |
+
+### Terrain
+
+| Tile | Movement | Line of sight | Notes |
+|---|---|---|---|
+| Open | Cost 1 | Clear | No bonus |
+| Cover (forest, rubble, sandbags) | Cost 2 | Clear | Units standing here are **25% harder to hit** |
+| Wall | Blocked | Blocked | Hide behind it, but you cannot walk or shoot through it |
+
+### Shooting and hit chance
+
+Your chance to hit depends on the shooter's accuracy, the distance, and the target's position:
+
+```
+hit chance = accuracy
+           − 5% for every tile beyond the shooter's best range
+           − 25% if the target is on a cover tile
+           − 10% if it is an overwatch reaction shot
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The result is always kept between **5% and 95%**, so no shot is ever guaranteed or impossible. Hover over an enemy to see the exact chance before you commit.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+A hit deals the shooter's full damage. A unit at 0 HP is removed from the battle.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Overwatch
 
-## Learn More
+Overwatch turns a unit into a trap. Set it when you do not want to advance but want to punish the enemy for doing so.
 
-To learn more about Next.js, take a look at the following resources:
+- It costs 2 AP and ends that unit's turn.
+- If an enemy moves into its line of sight and sight range, the unit fires once at that enemy with a −10% penalty.
+- Reaction shots happen mid-move, so an enemy can be stopped partway along its path.
+- After firing, the overwatch is used up. Overwatch also expires at the start of your next turn.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Line of sight
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+You can only shoot what you can see. A straight line between two tiles must not cross a wall, and the target must be within the shooter's sight range. Units do not block sight.
 
-## Deploy on Vercel
+### Tips
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- Move into cover before you end your turn.
+- Keep your Sniper back where it has clear lanes and use Riflemen to take the front.
+- Use overwatch on chokepoints and let the CPU walk into it.
+- Focus fire. Two good shots on one enemy are better than single shots on two.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## The CPU opponent
+
+The CPU plays by the same rules as you. On its turn, it:
+
+1. Looks at every action each unit could take.
+2. Scores them: kills, expected damage, danger from your line of sight, and available cover.
+3. Picks one of the best options (with a bit of randomness) and repeats until it is done.
+
+It only shoots at units it can actually see, and it will use overwatch when it has nothing safe to do.
+
+---
+
+## Getting started
+
+### Requirements
+
+- Node.js (current LTS)
+- npm
+
+### Install and run
+
+```bash
+git clone <your-repo-url>
+cd pathway-game
+npm install
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000), then go to `/play`.
+
+### Scripts
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Start the development server |
+| `npm run build` | Create a production build |
+| `npm run start` | Run the production build |
+| `npm run lint` | Lint the project |
+| `npm test` | Run engine unit tests (Vitest) |
+
+---
+
+## Tech stack
+
+- [Next.js](https://nextjs.org): app framework, routing, project structure
+- [PixiJS](https://pixijs.com) v8: board and unit rendering
+- TypeScript: the game engine is plain TS with no UI dependencies
+- [Zustand](https://zustand-demo.pmnd.rs): UI and game state bridge
+- [Vitest](https://vitest.dev): engine tests
+
+See [`documentation.md`](./documentation.md) for the full MVP specification, architecture, and build plan.
+
+---
+
+## Roadmap
+
+**MVP**
+- [x] Design and specification
+- [ ] Game engine (state, rules, pathfinding)
+- [ ] Pixi board renderer and HUD
+- [ ] CPU opponent
+- [ ] Playable skirmish from menu to victory screen
+
+**Later**
+- Fog of war
+- Undo and save/load
+- Campaign with persistent squads and promotions
+- More unit types (medic, machine gunner, engineer) and grenades
+- Prone stance and suppression
+- Difficulty levels, more maps, audio
+
+---
+
+## License
+
+To be decided.
