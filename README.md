@@ -77,6 +77,26 @@ You can only shoot what you can see. A straight line between two tiles must not 
 
 ---
 
+## Controls
+
+Play with a keyboard and mouse on a computer, or with touch on a phone or tablet.
+
+| Action | Keyboard | Mouse | Touch |
+|---|---|---|---|
+| Select a unit | `1`-`4`, or `Q` / `E` for previous / next | Click the unit | Tap the unit |
+| Move or shoot | Arrow keys to aim, `Enter` or `Space` to confirm | Click the tile or enemy | Tap to preview, tap again to confirm |
+| Cancel / deselect | `Esc` | Right-click | Two-finger tap |
+| Overwatch | `O` | Overwatch button | Overwatch button |
+| End turn | `T` | End Turn button | End Turn button |
+| Pan the camera | `W` `A` `S` `D` | Drag | Drag with one or two fingers |
+| Zoom | `+` / `-` | Mouse wheel | Pinch |
+| Reset the camera | `0` | Reset button | Reset button |
+| Inspect a unit or tile | Move the cursor over it | Hover | Long-press |
+
+On touch screens the first tap previews a move or shot (path or hit chance) and the second tap on the same spot confirms it.
+
+---
+
 ## The CPU opponent
 
 The CPU plays by the same rules as you. On its turn, it:
