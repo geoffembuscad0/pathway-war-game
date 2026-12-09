@@ -76,13 +76,27 @@ src/
 │  └─ GameCanvas.tsx        # mounts the Pixi Application
 ├─ engine/
 │  ├─ types.ts
-│  ├─ GameState.ts
-│  ├─ TurnManager.ts
-│  ├─ Pathfinding.ts
+│  ├─ Balance.ts            # all tunable numbers (unit stats, AP costs, hit chance)
+│  ├─ Grid.ts               # terrain table, grid helpers, ASCII map parser
+│  ├─ Rng.ts                # seeded random numbers
+│  ├─ GameState.ts          # initial state, lookups, immutable updates
+│  ├─ maps/
+│  │  └─ skirmish01.ts
+│  ├─ Visibility.ts         # (planned) line of sight, canSee
+│  ├─ Combat.ts             # (planned) hit chance, shooting
+│  ├─ Pathfinding.ts        # (planned)
+│  ├─ TurnManager.ts        # (planned)
 │  └─ ai/
-│     └─ CpuController.ts
+│     └─ CpuController.ts   # (planned)
 ├─ renderer/
-│  └─ Game.ts               # Pixi scene, board view, input handling
+│  ├─ Game.ts               # (planned) Pixi scene and board view
+│  └─ input/
+│     ├─ InputIntent.ts     # shared vocabulary of input intents
+│     ├─ KeyBindings.ts     # which key does what
+│     ├─ KeyboardInput.ts   # keyboard DOM listener
+│     ├─ GestureRecognizer.ts  # pure mouse and multi-touch gesture logic
+│     ├─ PointerInput.ts    # pointer DOM listener
+│     └─ InputManager.ts    # single entry point, lock support
 └─ store/
    └─ gameStore.ts          # Zustand store
 public/
@@ -241,6 +255,32 @@ The CPU only targets units it has line of sight to (`canSee`), even with fog of 
 - Event animations: move along path, shot flash, hit/miss popup, death
 
 MVP visuals use simple shapes (`Graphics`) in place of sprite art.
+
+### Controls
+
+The game is playable with a keyboard on computers and with multi-touch on phones and tablets. All devices produce the same `InputIntent` values (see `src/renderer/input/InputIntent.ts`), so game code never cares which device is used, and the HUD buttons use the same path.
+
+| Action | Keyboard | Mouse | Touch |
+|---|---|---|---|
+| Select a unit | `1`-`4`, or `Q` / `E` for previous / next | Click the unit | Tap the unit |
+| Move or shoot | Arrow keys to aim the cursor, `Enter` or `Space` to confirm | Click the tile or enemy | Tap to preview, tap the same spot again to confirm |
+| Cancel / deselect | `Esc` | Right-click | Two-finger tap |
+| Overwatch | `O` | HUD button | HUD button |
+| End turn | `T` | HUD button | HUD button |
+| Pan camera | `W` `A` `S` `D` | Drag | One- or two-finger drag |
+| Zoom | `+` / `-` | Wheel or trackpad pinch | Pinch |
+| Reset camera | `0` | HUD button | HUD button |
+| Inspect unit or tile | Shown at the cursor | Hover | Long-press |
+
+Design rules:
+
+- **Everything is reachable on every device.** Keyboard shortcuts for Overwatch, End Turn, Cancel, unit cycling and camera reset each have an on-screen HUD button, so touch players are never missing a command.
+- **Touch previews before it commits.** There is no hover on touch, so the first tap on a tile shows the path or hit chance and the second tap confirms. This prevents accidental moves and shots.
+- **Keys use physical positions** (`event.code`), so WASD works on AZERTY and other layouts.
+- **Browser and OS shortcuts are never hijacked** (Ctrl, Cmd and Alt combinations are ignored), keys are ignored while typing in a form field, and `Tab` is left free for normal keyboard navigation.
+- **Input locks during the CPU turn.** Orders are ignored, but panning, zooming, hovering and inspecting still work.
+- **Touch gestures are tuned in one place** (`GESTURE` in `GestureRecognizer.ts`): tap wobble tolerance, long-press time, and two-finger tap time.
+- **The canvas disables the browser's own touch handling** (`touch-action: none`) so scrolling and page zoom do not fight the game's gestures.
 
 ---
 
