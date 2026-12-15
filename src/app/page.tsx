@@ -18,7 +18,7 @@ const TILE_CLASS = { open: "bg-ground", cover: "bg-brush", wall: "bg-stone" };
 const ACTIONS = [
   ["Move", `${TERRAIN.open.moveCost} AP per open tile, ${TERRAIN.cover.moveCost} per cover tile.`],
   ["Shoot", `${ACTION_COST.shoot} AP. You need a clear line of sight.`],
-  ["Overwatch", `${ACTION_COST.overwatch} AP and ends the unit’s turn. It fires once at an enemy moving into view.`],
+  ["Overwatch", "${ACTION_COST.overwatch} AP and ends the unit\'s turn. It fires once at an enemy that moves where it can see."],
   ["End turn", "Free. The CPU takes its turn."],
 ];
 
@@ -27,6 +27,9 @@ const CONTROLS = [
   ["Move or shoot", "Click, or arrows and Enter", "Tap to preview, tap again"],
   ["Cancel", "Esc or right-click", "Two-finger tap"],
   ["Pan and zoom", "Drag, W A S D, wheel", "Drag and pinch"],
+  ["Overwatch", "O or HUD button", "HUD button"],
+  ["End turn", "T or HUD button", "HUD button"],
+  ["Reset camera", "0 or HUD button", "HUD button"],
 ];
 
 function Board() {
