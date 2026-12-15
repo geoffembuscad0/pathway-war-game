@@ -1,69 +1,159 @@
-import Image from "next/image";
+import Link from "next/link";
+import { ACTION_COST, HIT_CHANCE, UNIT_STATS } from "@/engine/Balance";
+import { parseMap, posKey, TERRAIN } from "@/engine/Grid";
+import { skirmish01 } from "@/engine/maps/skirmish01";
+
+// Server Component: rendered ahead of time, so no game code reaches the browser.
+const map = parseMap(skirmish01);
+
+const units = new Map(
+  [
+    ...map.playerSpawns.map((s) => ({ ...s, color: "bg-ally" })),
+    ...map.cpuSpawns.map((s) => ({ ...s, color: "bg-enemy" })),
+  ].map((s) => [posKey(s.pos), s]),
+);
+
+const TILE_CLASS = { open: "bg-ground", cover: "bg-brush", wall: "bg-stone" };
+
+const ACTIONS = [
+  ["Move", `${TERRAIN.open.moveCost} AP per open tile, ${TERRAIN.cover.moveCost} per cover tile.`],
+  ["Shoot", `${ACTION_COST.shoot} AP. You need a clear line of sight.`],
+  ["Overwatch", `${ACTION_COST.overwatch} AP and ends the unit’s turn. It fires once at an enemy moving into view.`],
+  ["End turn", "Free. The CPU takes its turn."],
+];
+
+const CONTROLS = [
+  ["Select a unit", "1 to 4, Q, E or click", "Tap"],
+  ["Move or shoot", "Click, or arrows and Enter", "Tap to preview, tap again"],
+  ["Cancel", "Esc or right-click", "Two-finger tap"],
+  ["Pan and zoom", "Drag, W A S D, wheel", "Drag and pinch"],
+];
+
+function Board() {
+  return (
+    <div
+      role="img"
+      aria-label="The skirmish map: your four units on the left face four CPU units on the right, with cover and walls between."
+      className="grid gap-px border-4 border-paper/20 bg-field"
+      style={{ gridTemplateColumns: `repeat(${map.width}, 1fr)` }}
+    >
+      {map.tiles.flatMap((row, y) =>
+        row.map((tile, x) => {
+          const unit = units.get(posKey({ x, y }));
+          return (
+            <div key={posKey({ x, y })} className={`aspect-square p-[18%] ${TILE_CLASS[tile]}`}>
+              {unit && (
+                <div
+                  className={`h-full w-full ${unit.color} ${unit.role === "sniper" ? "rotate-45" : "rounded-full"}`}
+                />
+              )}
+            </div>
+          );
+        }),
+      )}
+    </div>
+  );
+}
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
+    <main className="mx-auto max-w-6xl px-5 py-10 sm:px-8">
+      <section className="grid min-h-[80svh] items-center gap-10 lg:grid-cols-[2fr_3fr]">
+        <div>
+          <h1 className="font-display text-6xl font-extrabold leading-[0.9] sm:text-8xl">
+            Pathway War Game
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mt-5 max-w-md text-lg">
+            Lead a squad of four across the field. Use cover, set ambushes and wipe out the enemy
+            before they wipe out you.
+          </p>
+          <nav aria-label="Main menu" className="mt-8 flex flex-wrap gap-4">
+            <Link href="/play" className="bg-paper px-7 py-3 font-display text-2xl font-semibold text-field hover:bg-white">
+              Start skirmish
+            </Link>
+            <a href="#how-to-play" className="border-2 border-paper/50 px-7 py-3 font-display text-2xl font-semibold hover:border-paper">
+              How to play
+            </a>
+          </nav>
+        </div>
+        <figure>
+          <Board />
+          <figcaption className="mt-3 text-sm text-paper/75">
+            Blue is your squad, red is the CPU. Diamonds are snipers, green is cover and grey is wall.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section id="how-to-play" className="scroll-mt-8 space-y-10 py-16">
+        <div>
+          <h2 className="font-display text-4xl font-extrabold">How to play</h2>
+          <p className="mt-3 max-w-2xl">
+            You and the CPU take turns. Each unit has {UNIT_STATS.rifleman.maxAp} action points (AP)
+            per turn. A target in cover is {TERRAIN.cover.coverPenalty}% harder to hit, and every shot
+            lands between {HIT_CHANCE.min}% and {HIT_CHANCE.max}% of the time.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        <dl className="grid gap-6 sm:grid-cols-2">
+          {ACTIONS.map(([name, text]) => (
+            <div key={name}>
+              <dt className="font-display text-2xl font-semibold">{name}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-md text-left">
+            <caption className="mb-2 text-left font-display text-2xl font-semibold">Your squad</caption>
+            <thead>
+              <tr>
+                {["Unit", "HP", "Accuracy", "Damage", "Best range"].map((h) => (
+                  <th key={h} scope="col" className="py-2 pr-4">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(UNIT_STATS).map(([role, s]) => (
+                <tr key={role} className="border-t border-paper/20">
+                  <th scope="row" className="py-2 pr-4 capitalize">{role}</th>
+                  <td>{s.maxHp}</td>
+                  <td>{s.accuracy}%</td>
+                  <td>{s.damage}</td>
+                  <td>{s.bestRange} tiles</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </main>
-    </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-md text-left">
+            <caption className="mb-2 text-left font-display text-2xl font-semibold">Controls</caption>
+            <thead>
+              <tr>
+                {["Action", "Keyboard and mouse", "Touch"].map((h) => (
+                  <th key={h} scope="col" className="py-2 pr-4">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {CONTROLS.map(([action, desktop, touch]) => (
+                <tr key={action} className="border-t border-paper/20">
+                  <th scope="row" className="py-2 pr-4">{action}</th>
+                  <td className="pr-4">{desktop}</td>
+                  <td>{touch}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer className="border-t border-paper/20 py-6 text-sm text-paper/75">
+        An original game inspired by the turn-based tactics genre. Not affiliated with Pathway to
+        Glory or its publishers.
+      </footer>
+    </main>
   );
 }
