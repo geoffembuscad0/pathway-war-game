@@ -1,4 +1,5 @@
 import Link from "next/link";
+import StartLink from "@/components/StartLink";
 import { parseMap, posKey } from "@/engine/Grid";
 import { skirmish01 } from "@/engine/maps/skirmish01";
 
@@ -53,9 +54,9 @@ export default function Home() {
             before they wipe out you.
           </p>
           <nav aria-label="Main menu" className="mt-8 flex flex-wrap gap-4">
-            <Link href="/play" className="bg-paper px-7 py-3 font-display text-2xl font-semibold text-field hover:bg-white">
+            <StartLink href="/play" className="bg-paper px-7 py-3 font-display text-2xl font-semibold text-field hover:bg-white">
               Start skirmish
-            </Link>
+            </StartLink>
             <Link href="/how-to-play" className="border-2 border-paper/50 px-7 py-3 font-display text-2xl font-semibold hover:border-paper">
               How to play
             </Link>
