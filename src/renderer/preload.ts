@@ -102,7 +102,7 @@ export async function preloadGame({ onProgress, extraSteps = [] }: PreloadOption
 }
 
 /** A fresh 32-bit seed per match. The engine itself never calls Math.random(). */
-function randomSeed(): number {
+export function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0] | 0;
 }
 
