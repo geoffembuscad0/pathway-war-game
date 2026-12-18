@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { CpuController } from '@/engine/ai/CpuController';
 import type { GameState } from '@/engine/types';
 import { Game } from '@/renderer/Game';
 import type { GameSnapshot, UnitInfo } from '@/renderer/Game';
@@ -19,7 +20,8 @@ export interface GameCanvasProps {
  * InputIntents back, the same ones keys and gestures produce, so a button, a
  * key press and a tap all travel the exact same path.
  *
- * Wiring the CPU later: pass `controller: new CpuController()` to `new Game(...)`.
+ * The CPU is plugged in with `controller`. To try the easy opponent while testing,
+ * swap in `new SimpleCpuController()` (engine/ai/SimpleCpuController.ts).
  */
 export default function GameCanvas({ initialState }: GameCanvasProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -32,7 +34,7 @@ export default function GameCanvas({ initialState }: GameCanvasProps) {
     const element = host.current;
     if (!element) return;
 
-    const instance = new Game({ initialState, onChange: setSnap });
+    const instance = new Game({ initialState, controller: new CpuController(), onChange: setSnap });
     game.current = instance;
     void instance.mount(element);
 
