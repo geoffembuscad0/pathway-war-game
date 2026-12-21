@@ -2,7 +2,7 @@
 
 > Working title. This is an original game *inspired by* the turn-based tactics genre (including N-Gage's *Pathway to Glory*). It uses no assets, names, maps, or code from that game.
 
-**Status:** MVP design locked. Core rules (map, line of sight, combat, pathfinding) and the input layer are written. Turn handling, rendering, UI and the CPU are next.
+**Status:** MVP playable from menu to victory screen. Built: the full rules engine, the input layer, the main menu, a How to Play slideshow with a Pixi parallax backdrop, a loading screen with a preloader, the Pixi game scene with a React HUD, and two CPU opponents (simple and scoring). Still open: the Zustand store (the HUD reads scene snapshots for now), sprite art and audio, balance tuning from playtests, and the post-MVP list below.
 
 ---
 
@@ -39,39 +39,41 @@ A single-player, turn-based tactical skirmish on one hand-authored map. The play
 | Renderer | PixiJS v8 | Board, units, highlights, animations, camera |
 | Input | Plain TypeScript (`src/renderer/input`) | Keyboard, mouse and touch, all turned into `InputIntent` values |
 | Game rules | Plain TypeScript (`src/engine`) | State, rules, pathfinding, CPU. No React or Pixi imports |
-| UI state | Zustand | Bridge between engine, Pixi, and the React HUD |
+| UI state | React state fed by `GameSnapshot` (Zustand planned) | Bridge between the Pixi scene and the React HUD. Zustand is installed, but `gameStore.ts` is still empty |
 | Styling | Tailwind CSS 4 | Menu and HUD |
 | Tests | Vitest | Unit tests for the engine and input logic |
 
 ### Making the most of Next.js
 
-- Pages and layouts are Server Components by default. Only the game screen and HUD are client components.
-- The menu and How to Play content are static, so they load before any game code.
-- `PlayClient.tsx` loads the canvas with `next/dynamic` and `ssr: false`, which keeps PixiJS out of the server render and the menu bundle.
+- Pages and layouts are Server Components by default. Only the slideshow, the loading flow and the game screen with its HUD are client components.
+- The menu is static, so it loads before any game code. `/how-to-play` is a Server Component that builds the slides from the engine's own numbers (`content/rules.ts`), so the rules page updates itself when the balance changes. Only the slideshow itself (`HowToPlayClient.tsx`) runs in the browser.
+- `/play` is a client-driven start-up. `PlayClient.tsx` shows a loading screen, runs `preloadGame()` (fonts, the Pixi `Assets` cache, the game screen code through a dynamic `import()`, and the initial `GameState`), and only then mounts `GameCanvas`. The code split keeps PixiJS out of the server render and out of the menu bundle.
+- `StartLink.tsx` is a normal `next/link` that also starts downloading the game screen when the player hovers, focuses or touches Start skirmish, so the loading screen is usually brief.
 - Use the Metadata API for titles and descriptions, `next/font` for fonts, and `next/link` for navigation.
 - `cacheComponents` and `partialPrefetching` are enabled in `next.config.ts`. Read the guides in `node_modules/next/dist/docs/` before writing Next.js code (see `AGENTS.md`).
 
 ### Making the most of PixiJS
 
-- One `Application`, created in an effect and destroyed on unmount.
-- Separate `Container` layers for terrain, highlights, units and effects, inside one world container that the camera pans and zooms.
-- `Graphics` for MVP shapes, `Text` for hit/miss popups, and the `Ticker` for animations.
+- One `Application` per scene (`Game` for the match, `ParallaxBackdrop` for the How to Play page). Each is created in `mount()` and destroyed on unmount. Both stay safe under React Strict Mode by checking a `destroyed` flag after the asynchronous `init`.
+- `Game` uses separate `Container` layers for terrain, highlights, units and effects inside one world container that the camera pans and zooms. A separate screen-space `overlay` holds all text (hit chance, popups, phase banners), so it stays sharp at any zoom.
+- `Graphics` for the MVP shapes, `Text` for popups, and the `Ticker` for tweens. With reduced motion enabled, tweens jump to their end.
 - `autoDensity` and device pixel ratio resolution for sharp rendering on phones.
-- `Assets` for loading sprites when art replaces the shapes.
+- `Assets` is wired into the preloader (`GAME_ASSETS` in `renderer/preload.ts`). The list is empty until art replaces the shapes.
+- `ParallaxBackdrop` draws four layers (tile grid, walls, cover, units) that move at different speeds, placed with the engine's seeded RNG so the scene looks the same on every visit.
 
 ### Core data flow
 
 ```
 Keyboard / mouse / touch / HUD button
    → InputIntent (InputManager)
-   → Action
+   → Game (selection, previews; picks an Action)
    → applyAction(state, action)
    → { state, events[], error? }
-   → store updates state
-   → Pixi animates events, React HUD re-renders
+   → Game plays the events as animations, then redraws from the new state
+   → GameSnapshot → React HUD re-renders
 ```
 
-The CPU produces `Action[]` through the `Controller` interface, and its actions go through the same `applyAction`.
+The CPU produces `Action[]` through the `Controller` interface, and its actions go through the same `applyAction`. The scene replays them one at a time with short delays so the player can follow.
 
 ### Key architecture rules
 
@@ -79,6 +81,7 @@ The CPU produces `Action[]` through the `Controller` interface, and its actions 
 2. `GameState` is treated as immutable: every change returns a new state.
 3. The renderer only reads state and plays events; it never mutates state.
 4. Pixi is client-only.
+5. The React HUD never touches Pixi or the engine. It reads a plain `GameSnapshot` and sends `InputIntent` values back, the same ones keys and gestures produce.
 
 ---
 
@@ -87,17 +90,23 @@ The CPU produces `Action[]` through the `Controller` interface, and its actions 
 ```
 src/
 ├─ app/
-│  ├─ layout.tsx               # root layout (still starter metadata)
-│  ├─ globals.css
-│  ├─ page.tsx                 # main menu (still the starter template)
-│  └─ play/                    # (planned)
-│     ├─ page.tsx              # server component wrapper
-│     └─ PlayClient.tsx        # client component, dynamic-loads GameCanvas
+│  ├─ layout.tsx               # root layout, fonts, metadata
+│  ├─ globals.css              # Tailwind theme (field, ground, paper, brush, stone, ally, enemy)
+│  ├─ page.tsx                 # main menu (Server Component)
+│  ├─ how-to-play/page.tsx     # rules slideshow route (Server Component)
+│  └─ play/page.tsx            # server wrapper around PlayClient
 ├─ components/
-│  └─ GameCanvas.tsx           # (planned) mounts the Pixi Application
-├─ engine/
+│  ├─ StartLink.tsx            # link to /play that warms the game screen on hover
+│  ├─ PlayClient.tsx           # loading screen -> preloadGame() -> GameCanvas
+│  ├─ LoadingScreen.tsx        # the skirmish map deploys as progress rises
+│  ├─ GameCanvas.tsx           # mounts Game (Pixi) and draws the React HUD
+│  ├─ HowToPlayClient.tsx      # slideshow: swipe, arrow keys, dots
+│  └─ ParallaxCanvas.tsx       # mounts the Pixi parallax backdrop
+├─ content/
+│  └─ rules.ts                 # How to Play slides, built from engine constants
+├─ engine/                     # plain TypeScript, no React or Pixi
 │  ├─ types.ts                 # shared types
-│  ├─ Balance.ts               # tunable numbers (unit stats, AP costs, hit chance)
+│  ├─ Balance.ts               # tunable numbers (unit stats, AP costs, hit chance, CPU weights)
 │  ├─ Grid.ts                  # terrain table, grid helpers, ASCII map parser
 │  ├─ Rng.ts                   # seeded random numbers
 │  ├─ GameState.ts             # initial state, lookups, immutable updates
@@ -105,10 +114,15 @@ src/
 │  ├─ Visibility.ts            # line of sight, canSee
 │  ├─ Combat.ts                # hit chance, shooting
 │  ├─ Pathfinding.ts           # reachable tiles, routes, path validation
-│  ├─ TurnManager.ts           # (planned) applyAction, phases, win check
-│  └─ ai/CpuController.ts      # (planned)
+│  ├─ TurnManager.ts           # applyAction, phases, overwatch reactions, win check
+│  └─ ai/
+│     ├─ helpers.ts            # WorkingTurn (plans on a copy), walking-distance field
+│     ├─ SimpleCpuController.ts # stage 1: shoot the weakest, walk toward the nearest
+│     └─ CpuController.ts      # stage 2: scored-action AI (used by the game)
 ├─ renderer/
-│  ├─ Game.ts                  # (planned) Pixi scene and board view
+│  ├─ Game.ts                  # Pixi scene: camera, board, units, highlights, animations
+│  ├─ preload.ts               # weighted start-up steps with progress
+│  ├─ ParallaxBackdrop.tsx     # Pixi parallax layers for the How to Play page
 │  └─ input/
 │     ├─ InputIntent.ts        # shared vocabulary of input intents
 │     ├─ KeyBindings.ts        # which key does what
@@ -117,10 +131,12 @@ src/
 │     ├─ PointerInput.ts       # pointer DOM listener
 │     └─ InputManager.ts       # single entry point, lock support
 └─ store/
-   └─ gameStore.ts             # (planned) Zustand store
+   └─ gameStore.ts             # empty placeholder for the Zustand store
 public/
-└─ assets/{sprites,tiles,audio}   # (planned)
+└─ assets/{sprites,tiles,audio}   # (planned, no art yet)
 ```
+
+Most engine and input modules have a `*.test.ts` file next to them. `Rng.ts` is covered inside `GameState.test.ts`.
 
 ---
 
@@ -208,6 +224,8 @@ A Bresenham line is traced between tile centres. A `wall` tile on the line block
 
 A seeded PRNG (mulberry32, `Rng.ts`) drives all rolls. The seed is stored in `GameState.rngSeed` and advances with each roll. This gives reproducible bugs, deterministic CPU tests and future replay support.
 
+Every new match gets a fresh seed from `randomSeed()` in `renderer/preload.ts` (the engine itself never calls `Math.random()`). The CPU never spends the game's dice while planning: it derives its own small amount of variety from the seed and turn number, so the same position always produces the same CPU turn.
+
 ---
 
 ## 8. Engine API
@@ -242,40 +260,60 @@ checkPath(state, unitId, path: Pos[]): string | null
 pathCost(state, path: Pos[]): number
 ```
 
-### Planned (`TurnManager.ts`)
+### Turn handling (`TurnManager.ts`)
 
 ```ts
 applyAction(state: GameState, action: Action): ActionResult
 ```
 
-It checks turn ownership, walks move paths step by step, resolves reaction shots, switches phases and detects victory. A move interrupted by a reaction shot emits `moved` up to that step, then `shot`, then `moved` for the rest.
+It checks turn ownership, walks move paths step by step, resolves reaction shots, switches phases and detects victory. A move interrupted by a reaction shot emits `moved` up to that step, then `shot`, then `moved` for the rest. An illegal action returns the original state, no events and an `error` message, so the player, the CPU and the tests all go through one door.
+
+### CPU controllers (`ai/`)
+
+```ts
+interface Controller { takeTurn(state: Readonly<GameState>, side: Side): Action[] }
+
+new SimpleCpuController()
+new CpuController(overrides?: Partial<CpuWeights>)   // cpu.lastPlan explains each action
+```
 
 ---
 
-## 9. CPU opponent (MVP)
+## 9. CPU opponent
 
-The CPU implements `Controller.takeTurn(state, side): Action[]`.
+Both controllers implement `Controller.takeTurn(state, side): Action[]`. They are side-agnostic, so either one can play either side, which is how the tests play full matches against themselves. The game uses `CpuController`; `SimpleCpuController` stays as an easy opponent and a debugging baseline.
 
-**Algorithm (scored-action / utility AI):**
+### How a turn is planned
 
-1. For each CPU unit with AP, generate every legal action (reachable moves, shots, overwatch).
+`WorkingTurn` (`ai/helpers.ts`) plans the whole turn on a private copy of the state. Every action goes through `applyAction`, so a plan can only contain legal actions, and the game replays exactly the same results (the dice are seeded). This is not cheating: the CPU chooses from the odds, applies the action, sees what happened, and then chooses again, like a human watching each shot land. The plan always ends with `endTurn`.
+
+### SimpleCpuController (stage 1)
+
+For each unit in id order: shoot the weakest visible enemy while it can, otherwise walk to the reachable tile closest to the nearest enemy (cover wins ties), and stop when no tile gets it any closer. It never uses overwatch and never considers danger.
+
+### CpuController (stage 2, scored-action AI)
+
+1. For each CPU unit with AP, generate every legal action (shots, reachable moves, overwatch).
 2. Score each action.
-3. Pick from the top 2 scores (small randomness for variety) and apply it to a working copy of the state.
-4. Repeat until no unit has useful actions left, then emit `endTurn`.
+3. Pick the best, or occasionally the runner-up if it scores at least 70% of the best (20% of the time), and apply it to the working copy.
+4. Repeat until no action is worth taking (score below `minUseful`), then emit `endTurn`.
 
-| Factor | Effect |
+| Action | Factors |
 |---|---|
-| Expected damage on a shot | Positive |
-| Kill available | Large bonus |
-| Target threat (sniper > rifleman) | Positive |
-| Destination is a cover tile | Positive |
-| Destination exposed to enemy line of sight | Negative |
-| Distance to nearest enemy (when nothing to shoot) | Slight pull toward the enemy |
-| Overwatch when no target and no safe advance | Fallback choice |
+| Shoot | Expected damage (hit chance × damage). Bonus for a likely kill, for a sniper target, and for an already wounded target (focus fire) |
+| Move | Tiles closer to the nearest enemy (walking distance around walls). Cover gained or lost. Danger removed (expected damage enemies could do on the new tile, compared with now, scaled up for a hurt unit). Penalty for walking into enemy overwatch along the path. Bonus for "I could shoot from there", only if the unit keeps the AP for a shot |
+| Overwatch | Fallback when there is no shot and an enemy is within sight range + 4 tiles. Slightly higher when the unit already stands on cover |
 
-The CPU only targets units it can see (`canSee`), even with fog of war off.
+- The CPU only targets units it can see (`canSee`), even with fog of war off.
+- Walking distance comes from a flood fill (`enemyDistanceField`). Straight-line distance made units behind a wall treat going around as a step backwards and caused standoffs.
+- From turn 6 the advance weight grows each turn, so two careful sides cannot wait forever.
+- Every weight lives in `CPU_AI` in `Balance.ts`. Override a few with `new CpuController({ variety: 0 })`.
+- `cpu.lastPlan` keeps the score and reason of every action in the latest turn, which is the quickest way to see why the CPU did something while tuning.
+- The CPU is deterministic for a given position and does not touch the game's RNG.
 
-**Presentation:** the CPU computes its whole turn instantly, but the renderer plays back events one at a time with short delays so the player can follow.
+### Presentation
+
+The CPU computes its whole turn instantly. `Game.runCpuPhase()` replays the actions one at a time with a short delay (260 ms) and the same animations as the player's. If the scene has no controller, the CPU simply ends its phase. If a plan ever lacks `endTurn`, the scene adds it, and an illegal CPU action is logged and skipped.
 
 ---
 
@@ -283,23 +321,41 @@ The CPU only targets units it can see (`canSee`), even with fog of war off.
 
 ### Pages (Next.js)
 
-- `/`: main menu (Start Skirmish, How to Play)
-- `/play`: the game
+- `/`: main menu (Start skirmish, How to play). Start skirmish warms the game code on hover, focus or touch.
+- `/how-to-play`: the rules as a slideshow (see below).
+- `/play`: loading screen, then the game.
+
+### How to Play slideshow
+
+Nine slides: goal, squad, action points, terrain, hit chance, overwatch, line of sight, controls and tips (with a Start skirmish button on the last one). All numbers are read from `Balance.ts` and the terrain table, so the page never disagrees with the game.
+
+- Slides glide left to right. The text panel moves slightly faster than its frame and fades, which is a second parallax layer on top of the Pixi one.
+- Behind them, `ParallaxBackdrop` scrolls four layers (grid, walls, cover, units) at different speeds. Blue squads sit on the left and red on the right, so reading the rules walks you across the battlefield.
+- Controls: Previous and Next buttons, clickable dots, left and right arrow keys, Home and End, and swipe on touch.
+- Accessibility: the slideshow is a labelled carousel, off-screen slides are `inert`, a live region announces the current slide, and reduced motion removes the transitions.
+
+### Loading screen
+
+`preloadGame()` runs weighted steps (fonts, graphics, the game screen code, building the initial state) and reports progress. The loading screen shows the real skirmish map filling in from the left, with a progress bar and the current step. It stays up for at least 0.7 seconds so a fast load does not flash, and a failed load shows a retry button.
 
 ### HUD (React, over the Pixi canvas)
 
-- Selected unit panel: role, HP, AP
-- Hit-chance preview for a valid target
-- Buttons: Overwatch, End Turn, Cancel, previous / next unit, Reset camera
-- Turn / phase indicator
-- Win / lose overlay with Restart
+- Top bar: Menu link, turn and phase indicator, unit counts (You / CPU), zoom out, zoom in and Reset view
+- A message line that shows the hit-chance or move preview when there is one, with an info line below it for the tile or unit under the cursor, finger or long-press
+- Squad buttons 1 to 4 with role, HP, AP and an overwatch marker; a downed unit shows as Down
+- Buttons: Cancel (Esc), Overwatch (O), End turn (T)
+- Win / lose dialog (Victory or Defeat) with Play again and Back to menu
+
+Buttons are disabled when the player cannot act (enemy phase, animations, game over). The HUD reads a `GameSnapshot` from `Game` and sends `InputIntent` values back.
 
 ### Board (Pixi)
 
-- Tile grid with distinct visuals for open, cover, wall
-- Units with side colours and HP bars
-- Highlights: reachable tiles, shootable targets, selected unit, keyboard cursor
-- Event animations: move along path, shot flash, hit/miss popup, death
+- Tile grid with distinct visuals for open, cover and wall
+- Units as circles (riflemen) and diamonds (snipers) in side colours, with an HP bar, AP pips on your own units, and a ring when on overwatch
+- Highlights: reachable tiles (blue), shootable targets (red), the selected unit, the planned move path with its AP cost, and the hover, touch or keyboard cursor
+- A hit-chance label above a targeted enemy, with the breakdown (accuracy, range, cover) in the message line
+- Event animations: units walk tile by tile, shot tracer and muzzle flash, floating `-3` or `MISS`, a hit pulse, death fade, and a phase banner ("Turn 2 · Enemy phase"). With reduced motion these jump to their end
+- Camera: fits the whole board between the HUD bars, pans, zooms around the pointer or fingers, and cannot be dragged far off screen. It refits on resize until the player moves it
 
 MVP visuals use simple shapes (`Graphics`) in place of sprite art.
 
@@ -338,34 +394,55 @@ Design rules:
 - [x] `Visibility.ts`
 - [x] `Combat.ts`
 - [x] `Pathfinding.ts` (cheapest-first Dijkstra search, simpler than A* for small AP budgets)
-- [ ] `TurnManager.ts`: `applyAction`, phases, AP reset, win check
-- [ ] `/` menu and `/play` route
-- [ ] `GameCanvas.tsx` and `Game.ts`: grid, units, highlights, camera, input handling
-- [ ] `gameStore.ts` and the HUD
-- [ ] `CpuController.ts`: simple version (move toward and shoot nearest), then scoring
+- [x] `TurnManager.ts`: `applyAction`, phases, AP reset, win check
+- [x] `/` menu and `/play` route
+- [x] `/how-to-play` slideshow with the Pixi parallax backdrop
+- [x] Loading screen and preloader (`PlayClient.tsx`, `LoadingScreen.tsx`, `preload.ts`)
+- [x] `GameCanvas.tsx` and `Game.ts`: grid, units, highlights, camera, input handling, animations
+- [x] HUD (React, reading `GameSnapshot`)
+- [x] `CpuController.ts`: simple version first, then the scoring AI
+- [ ] `gameStore.ts` (Zustand): optional bridge; the HUD works without it today
 
 ---
 
 ## 12. Testing
 
-Vitest unit tests run without a browser.
+Vitest unit tests run without a browser: 9 test files, 151 tests (`npm run test:run`).
 
-**Written:** `GameState` and RNG, `Grid`, `Visibility`, `Combat`, `Pathfinding`, `GestureRecognizer`, `KeyBindings`.
+**Written:**
 
-**To add:**
+- `GameState` and RNG, `Grid`, `Visibility`, `Combat`, `Pathfinding`
+- `TurnManager`: turn ownership, move, overwatch firing mid-path, AP reset and phase switching, win detection
+- `GestureRecognizer` and `KeyBindings`
+- Both CPU controllers: never return an illegal action, always end their turn, do not modify the state they are given, plan the same turn for the same position, finish most matches against themselves, and the scoring CPU beats the simple one
 
-- Overwatch triggering mid-path
-- AP reset and phase switching
-- Win detection
-- CPU legality: it never returns an illegal action, and it terminates
+**Not unit-tested (browser-only, checked by playing):** `Game.ts`, the HUD, `PlayClient`, the preloader and the parallax backdrop. A manual pass should cover:
+
+- A full match from menu to Victory or Defeat, then Play again
+- Touch: tap to preview, tap again to confirm, pinch, two-finger cancel, long-press inspect
+- Keyboard only, including Tab order around the HUD
+- Reduced motion on and off
+- React Strict Mode in dev: no duplicate canvases and no console errors on mount and unmount
+- Resize and rotate, and a phone-sized screen (see Known gaps)
+
+**To add:** a `Game.ts` smoke test in a browser environment if it ever becomes worth the setup.
 
 ---
 
 ## 13. Definition of done (MVP)
 
-- [ ] A full match can be played from menu to win/lose screen
-- [ ] All actions and rules in section 6 work as specified
-- [ ] The CPU takes complete, legal turns and plays recognisably sensibly
-- [ ] Engine tests pass (`npm run test:run`)
-- [ ] No console errors in React Strict Mode (Pixi mounts and destroys cleanly)
-- [ ] `npm run build` succeeds
+- [x] A full match can be played from menu to win/lose screen
+- [x] All actions and rules in section 6 work as specified
+- [x] The CPU takes complete, legal turns and plays recognisably sensibly
+- [x] Engine tests pass (`npm run test:run`)
+- [ ] No console errors in React Strict Mode (Pixi mounts and destroys cleanly): code is written for it, still to confirm in a browser
+- [x] `npm run build` succeeds
+
+### Known gaps and next steps
+
+- `gameStore.ts` is empty and `zustand` is installed but unused. Build the store, or remove the dependency.
+- `INSETS` at the top of `Game.ts` assumes a HUD about 56 px tall at the top and 176 px at the bottom. If the HUD wraps taller on narrow phones it can cover the bottom of the board.
+- `ParallaxBackdrop.tsx` contains no JSX and could be renamed to `.ts`.
+- No sprite art or audio yet. Add URLs to `GAME_ASSETS` in `renderer/preload.ts` when they exist.
+- Balance numbers (`UNIT_STATS`, `HIT_CHANCE`, `CPU_AI`) are starting points for playtesting.
+- Post-MVP ideas are listed in the README roadmap.
