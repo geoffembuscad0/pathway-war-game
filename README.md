@@ -4,7 +4,7 @@ A single-player, turn-based tactics game built with **Next.js** and **PixiJS**. 
 
 > Working title. This is an original game inspired by the turn-based tactics genre, including N-Gage's *Pathway to Glory*. It is not affiliated with that game or its publishers and uses none of its assets, names, or code.
 
-**Status:** In development (MVP design complete, engine implementation in progress).
+**Status:** Playable MVP. A full skirmish runs from the menu to the Victory or Defeat screen. See the roadmap at the bottom for what is next.
 
 ---
 
@@ -13,6 +13,8 @@ A single-player, turn-based tactics game built with **Next.js** and **PixiJS**. 
 You and the CPU take turns. On your turn, you can give each of your units orders until it runs out of **action points (AP)**. When you are done, end your turn and the CPU takes its turn.
 
 **Win** by eliminating every enemy unit. **Lose** if all of your units are eliminated.
+
+Prefer slides? The in-game **How to play** page (`/how-to-play`) covers everything below as a slideshow.
 
 ### Your squad
 
@@ -89,11 +91,13 @@ Play with a keyboard and mouse on a computer, or with touch on a phone or tablet
 | Overwatch | `O` | Overwatch button | Overwatch button |
 | End turn | `T` | End Turn button | End Turn button |
 | Pan the camera | `W` `A` `S` `D` | Drag | Drag with one or two fingers |
-| Zoom | `+` / `-` | Mouse wheel | Pinch |
+| Zoom | `+` / `-` | Mouse wheel, or the HUD buttons | Pinch, or the HUD buttons |
 | Reset the camera | `0` | Reset button | Reset button |
 | Inspect a unit or tile | Move the cursor over it | Hover | Long-press |
 
 On touch screens the first tap previews a move or shot (path or hit chance) and the second tap on the same spot confirms it.
+
+The squad buttons along the bottom show each unit's HP and AP, and select it with a click or tap (the same as keys `1`-`4`). Orders are ignored while the CPU is playing, but you can still pan, zoom and inspect.
 
 ---
 
@@ -105,7 +109,7 @@ The CPU plays by the same rules as you. On its turn, it:
 2. Scores them: kills, expected damage, danger from your line of sight, and available cover.
 3. Picks one of the best options (with a bit of randomness) and repeats until it is done.
 
-It only shoots at units it can actually see, and it will use overwatch when it has nothing safe to do.
+It only shoots at units it can actually see, and it will use overwatch when it has nothing safe to do. It also avoids walking into your overwatch, goes around walls instead of hugging them, and gets bolder as the match drags on. A simpler "walk toward and shoot" CPU (`SimpleCpuController`) is kept for testing.
 
 ---
 
@@ -125,7 +129,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), then go to `/play`.
+Open [http://localhost:3000](http://localhost:3000) and press **Start skirmish** (or go straight to `/play`). The rules slideshow is at `/how-to-play`.
 
 ### Scripts
 
@@ -135,17 +139,18 @@ Open [http://localhost:3000](http://localhost:3000), then go to `/play`.
 | `npm run build` | Create a production build |
 | `npm run start` | Run the production build |
 | `npm run lint` | Lint the project |
-| `npm test` | Run engine unit tests (Vitest) |
+| `npm test` | Run the unit tests in watch mode (Vitest) |
+| `npm run test:run` | Run the unit tests once |
 
 ---
 
 ## Tech stack
 
 - [Next.js](https://nextjs.org): app framework, routing, project structure
-- [PixiJS](https://pixijs.com) v8: board and unit rendering
+- [PixiJS](https://pixijs.com) v8: board, units and animations, plus the parallax backdrop on the How to Play page
 - TypeScript: the game engine is plain TS with no UI dependencies
-- [Zustand](https://zustand-demo.pmnd.rs): UI and game state bridge
-- [Vitest](https://vitest.dev): engine tests
+- [Zustand](https://zustand-demo.pmnd.rs): installed for the UI and game state bridge; the store is not built yet, so the HUD reads snapshots from the game scene for now
+- [Vitest](https://vitest.dev): engine, input and CPU tests
 
 See [`documentation.md`](./documentation.md) for the full MVP specification, architecture, and build plan.
 
@@ -155,10 +160,17 @@ See [`documentation.md`](./documentation.md) for the full MVP specification, arc
 
 **MVP**
 - [x] Design and specification
-- [ ] Game engine (state, rules, pathfinding)
-- [ ] Pixi board renderer and HUD
-- [ ] CPU opponent
-- [ ] Playable skirmish from menu to victory screen
+- [x] Game engine (state, rules, pathfinding)
+- [x] Pixi board renderer and HUD
+- [x] CPU opponent (simple, then scoring)
+- [x] Playable skirmish from menu to victory screen
+- [x] How to Play slideshow with a parallax backdrop
+- [x] Loading screen and preloader
+
+**Next**
+- Zustand store for the HUD
+- Sprite art and audio
+- Balance tuning from playtests
 
 **Later**
 - Fog of war
