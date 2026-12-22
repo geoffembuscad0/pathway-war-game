@@ -179,6 +179,11 @@ describe('commands and the bridge', () => {
     const sent = (): InputIntent[] => bridge.dispatch.mock.calls.map((call) => call[0]);
 
     store.getState().selectUnit(2);
+    store.getState().moveCursor(1, 0);
+    store.getState().moveCursor(0, -1);
+    store.getState().confirm();
+    store.getState().cycleUnit();
+    store.getState().cycleUnit(-1);
     store.getState().cancel();
     store.getState().overwatch();
     store.getState().endTurn();
@@ -188,6 +193,11 @@ describe('commands and the bridge', () => {
 
     expect(sent()).toEqual([
       { type: 'selectUnit', index: 2 },
+      { type: 'moveCursor', dx: 1, dy: 0 },
+      { type: 'moveCursor', dx: 0, dy: -1 },
+      { type: 'confirm' },
+      { type: 'cycleUnit', direction: 1 },
+      { type: 'cycleUnit', direction: -1 },
       { type: 'cancel' },
       { type: 'overwatch' },
       { type: 'endTurn' },

@@ -5,7 +5,6 @@ import type { UnitInfo } from '@/renderer/Game';
 import { useGameStore } from '@/store/GameStoreProvider';
 import {
   selectCanAct,
-  selectCanOverwatch,
   selectCpuLeft,
   selectInfo,
   selectIsYourPhase,
@@ -18,38 +17,41 @@ import {
 } from '@/store/gameStore';
 
 /**
- * The HUD over the Pixi canvas.
+ * The "bottom screen" of the console layout: what is happening and who you
+ * command. The controls live in GameController.tsx.
  *
- * Every piece below reads only the store value it shows, so a mouse hover
- * (which changes the info line) does not re-render the squad buttons, and a
- * unit taking damage does not re-render the top bar. Buttons call store
- * commands, which become the same InputIntents that keys and gestures produce.
+ * Every piece reads only the store value it shows, so a cursor move (which
+ * changes the status and info lines) does not re-render the squad buttons, and
+ * a unit taking damage does not re-render the header.
  */
-export default function GameHud() {
+export function InfoScreen() {
   return (
-    <>
-      {/* The wrapper lets clicks fall through to the canvas; only the controls catch them. */}
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-        <TopBar />
-        <BottomPanel />
-      </div>
-      <GameOver />
-    </>
+    <section
+      aria-label="Match information"
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-black/30 px-3 py-3"
+    >
+      <Header />
+      <StatusText />
+      <SquadStrip />
+    </section>
   );
 }
 
-const BUTTON =
-  'pointer-events-auto border-2 border-paper/50 bg-field/85 px-3 py-1.5 font-display text-lg font-semibold backdrop-blur-sm enabled:hover:border-paper disabled:opacity-35';
+const SMALL_BUTTON =
+  'border-2 border-paper/50 bg-field/85 px-3 py-1 font-display text-lg font-semibold enabled:hover:border-paper';
 
 // ---------------------------------------------------------------------------
-// Top bar
+// Header
 // ---------------------------------------------------------------------------
 
-function TopBar() {
+function Header() {
+  const zoomIn = useGameStore((s) => s.zoomIn);
+  const zoomOut = useGameStore((s) => s.zoomOut);
+
   return (
-    <header className="flex items-start justify-between gap-3 px-3 py-2">
+    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <div className="flex items-center gap-3">
-        <Link href="/" className={BUTTON}>
+        <Link href="/" className={SMALL_BUTTON}>
           Menu
         </Link>
         <PhaseIndicator />
@@ -57,7 +59,12 @@ function TopBar() {
 
       <div className="flex items-center gap-2">
         <UnitCounts />
-        <CameraButtons />
+        <button type="button" className={SMALL_BUTTON} aria-label="Zoom out" onClick={zoomOut}>
+          &minus;
+        </button>
+        <button type="button" className={SMALL_BUTTON} aria-label="Zoom in" onClick={zoomIn}>
+          +
+        </button>
       </div>
     </header>
   );
@@ -80,62 +87,34 @@ function UnitCounts() {
   const cpuLeft = useGameStore(selectCpuLeft);
 
   return (
-    <p className="mr-2 hidden font-display text-xl font-semibold sm:block">
+    <p className="mr-1 font-display text-lg font-semibold">
       <span className="text-ally">You {playerLeft}</span> <span aria-hidden="true">/</span>{' '}
       <span className="text-enemy">CPU {cpuLeft}</span>
     </p>
   );
 }
 
-function CameraButtons() {
-  const zoomIn = useGameStore((s) => s.zoomIn);
-  const zoomOut = useGameStore((s) => s.zoomOut);
-  const resetCamera = useGameStore((s) => s.resetCamera);
-
-  return (
-    <>
-      <button type="button" className={BUTTON} aria-label="Zoom out" onClick={zoomOut}>
-        &minus;
-      </button>
-      <button type="button" className={BUTTON} aria-label="Zoom in" onClick={zoomIn}>
-        +
-      </button>
-      <button type="button" className={BUTTON} onClick={resetCamera}>
-        Reset view
-      </button>
-    </>
-  );
-}
-
 // ---------------------------------------------------------------------------
-// Bottom panel
+// Status
 // ---------------------------------------------------------------------------
-
-function BottomPanel() {
-  return (
-    <footer className="flex flex-col gap-2 bg-gradient-to-t from-field via-field/80 to-transparent px-3 pb-3 pt-8">
-      <StatusText />
-      <div className="flex flex-wrap items-stretch justify-between gap-2">
-        <SquadStrip />
-        <ActionButtons />
-      </div>
-    </footer>
-  );
-}
 
 function StatusText() {
   const status = useGameStore(selectStatusLine);
   const info = useGameStore(selectInfo);
 
   return (
-    <div className="min-h-12">
-      <p className="font-display text-xl font-semibold" aria-live="polite">
+    <div className="min-h-14">
+      <p className="font-display text-xl font-semibold leading-snug" aria-live="polite">
         {status}
       </p>
       <p className="text-sm text-paper/80">{info ?? '\u00a0'}</p>
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Squad
+// ---------------------------------------------------------------------------
 
 function SquadStrip() {
   const squad = useGameStore(selectSquad);
@@ -144,7 +123,7 @@ function SquadStrip() {
   const selectUnit = useGameStore((s) => s.selectUnit);
 
   return (
-    <div className="flex gap-2" role="group" aria-label="Your squad">
+    <div className="grid grid-cols-4 gap-2" role="group" aria-label="Your squad">
       {squad.map((unit, slot) => (
         <SquadButton
           key={slot}
@@ -185,46 +164,20 @@ function SquadButton({
           ? `Unit ${slot + 1}, ${roleName}, HP ${unit.hp} of ${unit.maxHp}, AP ${unit.ap} of ${unit.maxAp}`
           : `Unit ${slot + 1}, down`
       }
-      className={`pointer-events-auto min-w-20 border-2 px-2 py-1 text-left backdrop-blur-sm disabled:opacity-35 ${
+      className={`border-2 px-2 py-1 text-left disabled:opacity-35 ${
         selected ? 'border-ally bg-ally/25' : 'border-paper/40 bg-field/85 enabled:hover:border-paper'
       }`}
     >
-      <span className="block font-display text-lg font-semibold leading-tight">
+      <span className="block truncate font-display text-lg font-semibold leading-tight">
         {slot + 1} {unit ? (unit.role === 'sniper' ? 'Sniper' : 'Rifle') : 'Down'}
-        {unit?.overwatch && <span className="text-paper/70"> (watch)</span>}
       </span>
       <span className="block text-sm leading-tight text-paper/80">
-        {unit ? `HP ${unit.hp}/${unit.maxHp} \u00b7 AP ${unit.ap}/${unit.maxAp}` : '\u00a0'}
+        {unit ? `HP ${unit.hp}/${unit.maxHp}` : '\u00a0'}
+      </span>
+      <span className="block text-sm leading-tight text-paper/80">
+        {unit ? `AP ${unit.ap}/${unit.maxAp}${unit.overwatch ? ' \u00b7 watch' : ''}` : '\u00a0'}
       </span>
     </button>
-  );
-}
-
-function ActionButtons() {
-  const canAct = useGameStore(selectCanAct);
-  const canOverwatch = useGameStore(selectCanOverwatch);
-  const hasSelection = useGameStore((s) => selectSelectedId(s) !== null);
-  const cancel = useGameStore((s) => s.cancel);
-  const overwatch = useGameStore((s) => s.overwatch);
-  const endTurn = useGameStore((s) => s.endTurn);
-
-  return (
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className={BUTTON} disabled={!canAct || !hasSelection} onClick={cancel}>
-        Cancel <kbd className="text-sm text-paper/60">Esc</kbd>
-      </button>
-      <button type="button" className={BUTTON} disabled={!canOverwatch} onClick={overwatch}>
-        Overwatch <kbd className="text-sm text-paper/60">O</kbd>
-      </button>
-      <button
-        type="button"
-        disabled={!canAct}
-        onClick={endTurn}
-        className="pointer-events-auto bg-paper px-4 py-1.5 font-display text-lg font-semibold text-field enabled:hover:bg-white disabled:opacity-35"
-      >
-        End turn <kbd className="text-sm text-field/60">T</kbd>
-      </button>
-    </div>
   );
 }
 
@@ -232,7 +185,7 @@ function ActionButtons() {
 // Game over
 // ---------------------------------------------------------------------------
 
-function GameOver() {
+export function GameOver() {
   const winner = useGameStore(selectWinner);
   const restart = useGameStore((s) => s.restart);
   if (!winner) return null;

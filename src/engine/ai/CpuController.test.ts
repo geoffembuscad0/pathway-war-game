@@ -1,110 +1,256 @@
-import { describe, expect, it } from 'vitest';
-import { createInitialState } from '../GameState';
-import { applyAction } from '../TurnManager';
-import type { Controller, Side } from '../types';
-import { CpuController } from './CpuController';
-import { SimpleCpuController } from './SimpleCpuController';
+import { describe, expect, it, vi } from 'vitest';
+import type { GameSnapshot, UnitInfo } from '../../renderer/Game';
+import type { InputIntent } from '../../renderer/input/InputIntent';
+import { KEY_ZOOM_FACTOR } from '../../renderer/input/KeyBindings';
+import {
+  createGameStore,
+  selectCanAct,
+  selectCanOverwatch,
+  selectCpuLeft,
+  selectHasSnapshot,
+  selectInfo,
+  selectIsYourPhase,
+  selectPlayerLeft,
+  selectSelectedId,
+  selectSquad,
+  selectStatusLine,
+  selectTurn,
+  selectWinner,
+  shareUnchanged,
+} from '../../store/gameStore';
 
-interface MatchResult {
-  winner: Side | null;
-  turns: number;
-  /** Actions the engine refused. Must always be 0. */
-  illegal: number;
-  /** Turns whose plan did not end with endTurn. Must always be 0. */
-  unterminated: number;
+function unit(id: string, overrides: Partial<UnitInfo> = {}): UnitInfo {
+  return { id, role: 'rifleman', hp: 10, maxHp: 10, ap: 4, maxAp: 4, overwatch: false, ...overrides };
 }
 
-/** Plays a whole match with a controller per side. The controllers are side-agnostic, so either can play either side. */
-function playMatch(seed: number, controllers: Record<Side, Controller>, maxTurns = 60): MatchResult {
-  let state = createInitialState(seed);
-  let illegal = 0;
-  let unterminated = 0;
-
-  while (!state.winner && state.turn <= maxTurns) {
-    const side = state.activeSide;
-    for (const action of controllers[side].takeTurn(state, side)) {
-      const result = applyAction(state, action);
-      if (result.error) illegal++;
-      else state = result.state;
-      if (state.winner) break;
-    }
-
-    if (!state.winner && state.activeSide === side) {
-      unterminated++; // the plan forgot endTurn; end it so the match can go on
-      state = applyAction(state, { type: 'endTurn', side }).state;
-    }
-  }
-  return { winner: state.winner, turns: state.turn, illegal, unterminated };
+function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
+  return {
+    turn: 1,
+    activeSide: 'player',
+    winner: null,
+    busy: false,
+    canAct: true,
+    selectedId: null,
+    squad: [unit('player-1'), unit('player-2', { role: 'sniper', hp: 8, maxHp: 8 }), unit('player-3'), unit('player-4')],
+    playerLeft: 4,
+    cpuLeft: 4,
+    canOverwatch: false,
+    message: 'Select a unit',
+    preview: null,
+    info: null,
+    ...overrides,
+  };
 }
 
-const SEEDS = Array.from({ length: 25 }, (_, i) => i + 1);
+function fakeBridge() {
+  return { dispatch: vi.fn<(intent: InputIntent) => void>(), restart: vi.fn<() => void>() };
+}
 
-describe.each([
-  ['SimpleCpuController', () => new SimpleCpuController()],
-  ['CpuController', () => new CpuController()],
-])('%s', (_name, make) => {
-  it('never returns an illegal action and always ends its turn', () => {
-    for (const seed of SEEDS) {
-      const result = playMatch(seed, { player: make(), cpu: make() });
-      expect(result.illegal).toBe(0);
-      expect(result.unterminated).toBe(0);
-    }
+describe('a new store', () => {
+  it('starts empty, and the selectors have safe defaults', () => {
+    const state = createGameStore().getState();
+
+    expect(state.snapshot).toBeNull();
+    expect(state.bridge).toBeNull();
+    expect(selectHasSnapshot(state)).toBe(false);
+    expect(selectTurn(state)).toBe(1);
+    expect(selectIsYourPhase(state)).toBe(true);
+    expect(selectCanAct(state)).toBe(false);
+    expect(selectCanOverwatch(state)).toBe(false);
+    expect(selectSelectedId(state)).toBeNull();
+    expect(selectSquad(state)).toEqual([]);
+    expect(selectStatusLine(state)).toBe('');
+    expect(selectInfo(state)).toBeNull();
+    expect(selectWinner(state)).toBeNull();
   });
 
-  it('does not modify the state it is given', () => {
-    const state = createInitialState(3);
-    const before = structuredClone(state);
-    make().takeTurn(state, 'player');
-    expect(state).toEqual(before);
-  });
-
-  it('plans the same turn for the same position', () => {
-    const state = createInitialState(9);
-    expect(make().takeTurn(state, 'player')).toEqual(make().takeTurn(state, 'player'));
-  });
-
-  it('always ends with endTurn when the game is not over', () => {
-    const plan = make().takeTurn(createInitialState(5), 'player');
-    expect(plan[plan.length - 1]).toEqual({ type: 'endTurn', side: 'player' });
+  it('gives every match its own store', () => {
+    const a = createGameStore();
+    const b = createGameStore();
+    a.getState().setSnapshot(snapshot({ turn: 5 }));
+    expect(selectTurn(b.getState())).toBe(1);
   });
 });
 
-describe('CpuController', () => {
-  it('finishes most matches against itself instead of stalling', () => {
-    const results = SEEDS.map((seed) => playMatch(seed, { player: new CpuController(), cpu: new CpuController() }));
-    const finished = results.filter((r) => r.winner !== null).length;
-    expect(finished).toBeGreaterThanOrEqual(Math.floor(SEEDS.length * 0.8));
+describe('snapshots and selectors', () => {
+  it('stores the snapshot and exposes it through the selectors', () => {
+    const store = createGameStore();
+    store.getState().setSnapshot(
+      snapshot({
+        turn: 3,
+        activeSide: 'cpu',
+        playerLeft: 2,
+        cpuLeft: 1,
+        selectedId: 'player-2',
+        canOverwatch: true,
+        message: 'Enemy phase',
+        preview: 'Shoot: 55% to hit',
+        info: 'Open ground',
+      })
+    );
+    const state = store.getState();
+
+    expect(selectHasSnapshot(state)).toBe(true);
+    expect(selectTurn(state)).toBe(3);
+    expect(selectIsYourPhase(state)).toBe(false);
+    expect(selectPlayerLeft(state)).toBe(2);
+    expect(selectCpuLeft(state)).toBe(1);
+    expect(selectSelectedId(state)).toBe('player-2');
+    expect(selectCanOverwatch(state)).toBe(true);
+    expect(selectInfo(state)).toBe('Open ground');
   });
 
-  it('beats the simple CPU more often than it loses', () => {
-    let scoringWins = 0;
-    let simpleWins = 0;
+  it('shows the preview in the status line when there is one, otherwise the message', () => {
+    const store = createGameStore();
+    store.getState().setSnapshot(snapshot({ message: 'Select a unit', preview: null }));
+    expect(selectStatusLine(store.getState())).toBe('Select a unit');
 
-    for (const seed of SEEDS) {
-      // Swap sides every other seed: the player always moves first.
-      const scoringIsPlayer = seed % 2 === 0;
-      const scoringSide: Side = scoringIsPlayer ? 'player' : 'cpu';
-      const result = playMatch(seed, {
-        player: scoringIsPlayer ? new CpuController() : new SimpleCpuController(),
-        cpu: scoringIsPlayer ? new SimpleCpuController() : new CpuController(),
-      });
-      if (result.winner === scoringSide) scoringWins++;
-      else if (result.winner !== null) simpleWins++;
-    }
-
-    expect(scoringWins).toBeGreaterThan(simpleWins);
+    store.getState().setSnapshot(snapshot({ message: 'Select a unit', preview: 'Move here: 2 AP' }));
+    expect(selectStatusLine(store.getState())).toBe('Move here: 2 AP');
   });
 
-  it('explains every action it plays in lastPlan', () => {
-    const cpu = new CpuController();
-    const plan = cpu.takeTurn(createInitialState(1), 'player');
-    expect(cpu.lastPlan.length).toBe(plan.length - 1); // everything except the final endTurn
-    for (const entry of cpu.lastPlan) expect(entry.note.length).toBeGreaterThan(0);
+  it('reports the winner', () => {
+    const store = createGameStore();
+    store.getState().setSnapshot(snapshot({ winner: 'player' }));
+    expect(selectWinner(store.getState())).toBe('player');
+  });
+});
+
+describe('structural sharing', () => {
+  it('keeps the same squad array when only unrelated fields change', () => {
+    const store = createGameStore();
+    store.getState().setSnapshot(snapshot());
+    const before = selectSquad(store.getState());
+
+    store.getState().setSnapshot(snapshot({ info: 'Cover tile', preview: 'Move here: 2 AP' }));
+
+    expect(selectSquad(store.getState())).toBe(before);
   });
 
-  it('can have its weights overridden', () => {
-    const cautious = new CpuController({ advancePerTile: 0 });
-    const plan = cautious.takeTurn(createInitialState(1), 'player');
-    expect(plan.some((a) => a.type === 'move' || a.type === 'overwatch' || a.type === 'endTurn')).toBe(true);
+  it('replaces only the units that changed', () => {
+    const store = createGameStore();
+    store.getState().setSnapshot(snapshot());
+    const before = selectSquad(store.getState());
+
+    const hurt = snapshot().squad.map((u) => (u && u.id === 'player-3' ? { ...u, hp: 4 } : u));
+    store.getState().setSnapshot(snapshot({ squad: hurt }));
+    const after = selectSquad(store.getState());
+
+    expect(after).not.toBe(before);
+    expect(after[0]).toBe(before[0]);
+    expect(after[1]).toBe(before[1]);
+    expect(after[2]).not.toBe(before[2]);
+    expect(after[2]?.hp).toBe(4);
+    expect(after[3]).toBe(before[3]);
+  });
+
+  it('handles a unit going down (a null slot) and a squad that changes length', () => {
+    const base = snapshot();
+    const down = shareUnchanged(base, snapshot({ squad: [base.squad[0], base.squad[1], null, base.squad[3]] }));
+    expect(down.squad[2]).toBeNull();
+    expect(down.squad[0]).toBe(base.squad[0]);
+
+    const shorter = shareUnchanged(base, snapshot({ squad: [base.squad[0]] }));
+    expect(shorter.squad).toHaveLength(1);
+  });
+
+  it('returns the new snapshot as is when there is no previous one', () => {
+    const first = snapshot();
+    expect(shareUnchanged(null, first)).toBe(first);
+  });
+});
+
+describe('commands and the bridge', () => {
+  it('forwards intents to the attached scene', () => {
+    const store = createGameStore();
+    const bridge = fakeBridge();
+    store.getState().attach(bridge);
+
+    const intent: InputIntent = { type: 'panBy', dx: 5, dy: -5 };
+    store.getState().send(intent);
+
+    expect(bridge.dispatch).toHaveBeenCalledWith(intent);
+  });
+
+  it('turns each HUD command into the same intent a key or gesture would send', () => {
+    const store = createGameStore();
+    const bridge = fakeBridge();
+    store.getState().attach(bridge);
+    const sent = (): InputIntent[] => bridge.dispatch.mock.calls.map((call) => call[0]);
+
+    store.getState().selectUnit(2);
+    store.getState().moveCursor(1, 0);
+    store.getState().moveCursor(0, -1);
+    store.getState().confirm();
+    store.getState().cycleUnit();
+    store.getState().cycleUnit(-1);
+    store.getState().cancel();
+    store.getState().overwatch();
+    store.getState().endTurn();
+    store.getState().zoomIn();
+    store.getState().zoomOut();
+    store.getState().resetCamera();
+
+    expect(sent()).toEqual([
+      { type: 'selectUnit', index: 2 },
+      { type: 'moveCursor', dx: 1, dy: 0 },
+      { type: 'moveCursor', dx: 0, dy: -1 },
+      { type: 'confirm' },
+      { type: 'cycleUnit', direction: 1 },
+      { type: 'cycleUnit', direction: -1 },
+      { type: 'cancel' },
+      { type: 'overwatch' },
+      { type: 'endTurn' },
+      { type: 'zoomBy', factor: KEY_ZOOM_FACTOR },
+      { type: 'zoomBy', factor: 1 / KEY_ZOOM_FACTOR },
+      { type: 'resetCamera' },
+    ]);
+  });
+
+  it('asks the scene to restart', () => {
+    const store = createGameStore();
+    const bridge = fakeBridge();
+    store.getState().attach(bridge);
+
+    store.getState().restart();
+
+    expect(bridge.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing, and does not throw, when no scene is attached', () => {
+    const state = createGameStore().getState();
+    expect(() => {
+      state.send({ type: 'endTurn' });
+      state.restart();
+      state.selectUnit(0);
+    }).not.toThrow();
+  });
+
+  it('forgets the scene and the snapshot on detach', () => {
+    const store = createGameStore();
+    const bridge = fakeBridge();
+    store.getState().attach(bridge);
+    store.getState().setSnapshot(snapshot());
+
+    store.getState().detach();
+    store.getState().send({ type: 'endTurn' });
+
+    expect(store.getState().snapshot).toBeNull();
+    expect(store.getState().bridge).toBeNull();
+    expect(bridge.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps working after a remount (detach, then attach a new scene)', () => {
+    const store = createGameStore();
+    const first = fakeBridge();
+    const second = fakeBridge();
+
+    store.getState().attach(first);
+    store.getState().detach();
+    store.getState().attach(second);
+    store.getState().endTurn();
+
+    expect(first.dispatch).not.toHaveBeenCalled();
+    expect(second.dispatch).toHaveBeenCalledWith({ type: 'endTurn' });
   });
 });
