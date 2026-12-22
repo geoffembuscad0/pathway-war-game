@@ -13,8 +13,9 @@
  *   - STRUCTURAL SHARING. The Game sends a fresh snapshot on every change. The
  *     store keeps the old `squad` array and unit objects when nothing about them
  *     changed, so the squad buttons stay still while the cursor moves.
- *   - ONE PLACE FOR COMMANDS. `selectUnit`, `endTurn`, `zoomIn` and friends all
- *     turn into the same InputIntents that keys and gestures produce.
+ *   - ONE PLACE FOR COMMANDS. `moveCursor`, `confirm`, `endTurn`, `zoomIn` and
+ *     friends all turn into the same InputIntents that keys and gestures produce,
+ *     which is how the on-screen console buttons drive the game.
  *
  * One store PER MATCH SCREEN, not a global. A module-level store would be shared
  * by every request on the server and would leak state between Strict Mode mounts.
@@ -51,9 +52,16 @@ export interface GameStoreState {
   // --- Commands: called by the HUD -----------------------------------------
   /** Sends any intent through the same gate as keys and gestures. */
   send: (intent: InputIntent) => void;
+  /** D-pad: moves the tile cursor one tile. The first press only shows the cursor. */
+  moveCursor: (dx: -1 | 0 | 1, dy: -1 | 0 | 1) => void;
+  /** A button: act at the cursor (select a unit, move, or shoot). */
+  confirm: () => void;
+  /** B button: back out of the current step. */
+  cancel: () => void;
+  /** Y button: select the next (1) or previous (-1) unit that can still act. */
+  cycleUnit: (direction?: 1 | -1) => void;
   /** Selects your Nth unit. `index` is zero-based, like the 1 to 4 keys. */
   selectUnit: (index: number) => void;
-  cancel: () => void;
   overwatch: () => void;
   endTurn: () => void;
   zoomIn: () => void;
@@ -80,8 +88,11 @@ export function createGameStore(): GameStore {
       detach: () => set({ bridge: null, snapshot: null }),
 
       send,
-      selectUnit: (index) => send({ type: 'selectUnit', index }),
+      moveCursor: (dx, dy) => send({ type: 'moveCursor', dx, dy }),
+      confirm: () => send({ type: 'confirm' }),
       cancel: () => send({ type: 'cancel' }),
+      cycleUnit: (direction = 1) => send({ type: 'cycleUnit', direction }),
+      selectUnit: (index) => send({ type: 'selectUnit', index }),
       overwatch: () => send({ type: 'overwatch' }),
       endTurn: () => send({ type: 'endTurn' }),
       zoomIn: () => send({ type: 'zoomBy', factor: KEY_ZOOM_FACTOR }),

@@ -65,8 +65,11 @@ const COLOR = {
   damage: 0xf4c95d,
 } as const;
 
-/** Screen space the HUD covers, so the board is fitted into what is left. */
-const INSETS = { top: 56, bottom: 176, side: 12 } as const;
+/**
+ * Breathing room around the board inside its screen. The controls live outside
+ * the canvas (the console layout in GameCanvas.tsx), so nothing covers the board.
+ */
+const INSETS = { top: 8, bottom: 8, side: 8 } as const;
 
 /** Never pan the board further than this many pixels off the screen edge. */
 const PAN_MARGIN_PX = 48;
@@ -314,13 +317,18 @@ export class Game {
 
       // Keyboard cursor
       case 'moveCursor': {
-        const from = this.cursorTile ?? this.hoverTile ?? this.selected()?.pos ?? { x: 0, y: 0 };
-        const next = {
-          x: clamp(from.x + intent.dx, 0, this.state.width - 1),
-          y: clamp(from.y + intent.dy, 0, this.state.height - 1),
-        };
+        // The first press only shows the cursor (on your selected unit, else your
+        // first unit). After that each press moves it one tile, like a D-pad.
+        const current = this.cursorTile ?? this.hoverTile;
+        const next = current
+          ? {
+              x: clamp(current.x + intent.dx, 0, this.state.width - 1),
+              y: clamp(current.y + intent.dy, 0, this.state.height - 1),
+            }
+          : this.cursorStart();
         this.cursorTile = next;
         this.inspectText = null;
+        this.ensureVisible(next);
         this.setHover(next);
         return;
       }
@@ -751,6 +759,40 @@ export class Game {
     this.userMoved = false;
   }
 
+  /** Where the keyboard or D-pad cursor first appears. */
+  private cursorStart(): Pos {
+    const selected = this.selected();
+    if (selected) return { ...selected.pos };
+    const first = this.squadIds.map((id) => getUnit(this.state, id)).find((u): u is Unit => u !== undefined);
+    if (first) return { ...first.pos };
+    return { x: Math.floor(this.state.width / 2), y: Math.floor(this.state.height / 2) };
+  }
+
+  /** Pans just enough to keep a tile (one tile of margin) on screen, so the camera follows the cursor. */
+  private ensureVisible(tile: Pos): void {
+    const { width, height } = this.app.screen;
+    const size = TILE * this.zoom;
+    const topLeft = this.worldToScreen(tile.x * TILE, tile.y * TILE);
+
+    // Only follow on an axis where the board is bigger than the screen. When the whole
+    // board is visible (the default zoom) the camera stays put.
+    const boardIsWider = this.state.width * size > width;
+    const boardIsTaller = this.state.height * size > height;
+
+    let dx = 0;
+    let dy = 0;
+    if (boardIsWider) {
+      if (topLeft.x < size) dx = size - topLeft.x;
+      else if (topLeft.x + size > width - size) dx = width - size - (topLeft.x + size);
+    }
+    if (boardIsTaller) {
+      if (topLeft.y < size) dy = size - topLeft.y;
+      else if (topLeft.y + size > height - size) dy = height - size - (topLeft.y + size);
+    }
+
+    if (dx !== 0 || dy !== 0) this.panBy(dx, dy);
+  }
+
   private panBy(dx: number, dy: number): void {
     this.world.x += dx;
     this.world.y += dy;
@@ -1063,9 +1105,9 @@ export class Game {
     if (s.winner) return s.winner === 'player' ? 'Victory. The enemy squad is wiped out.' : 'Defeat. Your squad is down.';
     if (s.activeSide === 'cpu' || this.busy) return 'Enemy phase\u2026';
     const unit = this.selected();
-    if (!unit) return 'Select a unit (keys 1 to 4, or tap it)';
+    if (!unit) return 'Select a unit: tap it, or move the cursor onto it and press A';
     if (unit.ap === 0) return 'This unit has no AP left';
-    return 'Pick a blue tile to move, or a red target to shoot';
+    return 'Aim at a blue tile to move, or a red target to shoot, then press A';
   }
 
   private snapshot(): GameSnapshot {
