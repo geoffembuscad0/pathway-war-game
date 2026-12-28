@@ -6,6 +6,7 @@
  *   1. Which tiles lie on the line between two tiles?   -> lineBetween
  *   2. Is that line clear of walls?                     -> hasLineOfSight
  *   3. Can a unit at A see something at B?              -> canSee (adds sight range)
+ *   4. What can a whole side see (fog of war)?          -> visibleTilesOf, unitsHiddenFrom
  *
  * The rules (see Documentation.md, "Line of sight"):
  *   - A straight line is traced between tile centres (Bresenham).
@@ -22,8 +23,8 @@
  */
 
 import { opponentOf, statsOf, unitsOf } from './GameState';
-import { TERRAIN, distance, inBounds, tileAt } from './Grid';
-import type { GameState, Pos, TileType, Unit } from './types';
+import { TERRAIN, distance, inBounds, posKey, tileAt } from './Grid';
+import type { GameState, Pos, Side, TileType, Unit } from './types';
 
 // ---------------------------------------------------------------------------
 // 1. The line between two tiles
@@ -115,4 +116,47 @@ export function visibleEnemiesOf(state: Readonly<GameState>, viewer: Unit): Unit
   return unitsOf(state, opponentOf(viewer.side)).filter((enemy) =>
     canSee(state, viewer.pos, enemy.pos, sightRange)
   );
+}
+
+// ---------------------------------------------------------------------------
+// 4. Fog of war: what a whole side can see
+// ---------------------------------------------------------------------------
+
+/**
+ * Every tile (as an "x,y" key, see posKey) that at least one living unit of
+ * `side` can see: inside the unit's sight range and not behind a wall. A unit
+ * always sees its own tile. The renderer dims every other tile.
+ *
+ * This is the same rule that decides who may shoot, so a tile is fogged for you
+ * exactly when none of your units could target something standing on it.
+ */
+export function visibleTilesOf(state: Readonly<GameState>, side: Side): Set<string> {
+  const seen = new Set<string>();
+
+  for (const unit of unitsOf(state, side)) {
+    const range = statsOf(unit).sightRange;
+    const top = Math.max(0, unit.pos.y - range);
+    const bottom = Math.min(state.height - 1, unit.pos.y + range);
+    const left = Math.max(0, unit.pos.x - range);
+    const right = Math.min(state.width - 1, unit.pos.x + range);
+
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        const tile = { x, y };
+        const key = posKey(tile);
+        if (!seen.has(key) && canSee(state, unit.pos, tile, range)) seen.add(key);
+      }
+    }
+  }
+  return seen;
+}
+
+/** The ids of the enemy units that `side` cannot see right now (they stand in the fog). */
+export function unitsHiddenFrom(state: Readonly<GameState>, side: Side): Set<string> {
+  const visible = visibleTilesOf(state, side);
+  const hidden = new Set<string>();
+  for (const enemy of unitsOf(state, opponentOf(side))) {
+    if (!visible.has(posKey(enemy.pos))) hidden.add(enemy.id);
+  }
+  return hidden;
 }
