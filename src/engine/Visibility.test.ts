@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, requireUnit, updateUnit } from './GameState';
-import { canSee, hasLineOfSight, lineBetween, visibleEnemiesOf } from './Visibility';
-import type { TileType } from './types';
+import { canSee, hasLineOfSight, lineBetween, unitsHiddenFrom, visibleEnemiesOf, visibleTilesOf } from './Visibility';
+import type { Role, TileType } from './types';
 
 const TILE_FOR: Record<string, TileType> = { '.': 'open', c: 'cover', '#': 'wall' };
 
@@ -133,5 +133,98 @@ describe('visibleEnemiesOf', () => {
 
     expect(playerSees.map((u) => u.id)).not.toContain('cpu-1');
     expect(cpuSees.map((u) => u.id)).not.toContain('player-1');
+  });
+});
+
+/** A small test map from ASCII rows: . open, c cover, # wall, P player spawn, E CPU spawn (all riflemen). */
+function row(...rows: string[]) {
+  const count = (marker: string): number => rows.join('').split(marker).length - 1;
+  return createInitialState(1, {
+    name: 'fog',
+    layout: rows,
+    playerRoles: new Array<Role>(count('P')).fill('rifleman'),
+    cpuRoles: new Array<Role>(count('E')).fill('rifleman'),
+  });
+}
+
+describe('visibleTilesOf (fog of war)', () => {
+  it('always includes the unit own tile, and open ground out to its sight range', () => {
+    const seen = visibleTilesOf(row('P.............E'), 'player'); // rifleman sight range is 8
+    expect(seen.has('0,0')).toBe(true);
+    expect(seen.has('8,0')).toBe(true);
+    expect(seen.has('9,0')).toBe(false);
+  });
+
+  it('is blocked behind a wall, but the wall face itself is visible', () => {
+    const seen = visibleTilesOf(row('P..#..E', '.......'), 'player'); // the open second row keeps the spawns connected
+    expect(seen.has('2,0')).toBe(true);
+    expect(seen.has('3,0')).toBe(true); // the wall you are looking at
+    expect(seen.has('4,0')).toBe(false);
+    expect(seen.has('5,0')).toBe(false);
+  });
+
+  it('is not blocked by cover', () => {
+    expect(visibleTilesOf(row('Pc..E'), 'player').has('4,0')).toBe(true);
+  });
+
+  it('adds up what every unit of the side can see', () => {
+    // One rifleman at x=0 sees up to x=8, the other at x=11 sees x=3 to x=19.
+    const state = row('P..........P.......E');
+    const seen = visibleTilesOf(state, 'player');
+    expect(seen.size).toBe(20);
+    expect(unitsHiddenFrom(state, 'player').size).toBe(0);
+  });
+
+  it('is empty for a side with no units left', () => {
+    const state = row('P....E');
+    const dead = { ...state, units: state.units.filter((u) => u.side === 'cpu') };
+    expect(visibleTilesOf(dead, 'player').size).toBe(0);
+  });
+
+  it('sees the whole of both sides at the start of the real match as a short list of tiles', () => {
+    const seen = visibleTilesOf(createInitialState(1), 'player');
+    expect(seen.has('1,1')).toBe(true); // own spawn
+    expect(seen.has('14,10')).toBe(false); // the far corner is out of sight
+    expect(seen.size).toBeLessThan(16 * 12);
+  });
+});
+
+describe('unitsHiddenFrom', () => {
+  it('hides every enemy at the start of the match (the spawns are 13 tiles apart)', () => {
+    const hidden = unitsHiddenFrom(createInitialState(1), 'player');
+    expect([...hidden].sort()).toEqual(['cpu-1', 'cpu-2', 'cpu-3', 'cpu-4']);
+  });
+
+  it('shows an enemy once it steps into sight, and hides it again behind a wall', () => {
+    let state = row('P....E');
+    expect(unitsHiddenFrom(state, 'player').has('cpu-1')).toBe(false); // 5 tiles away, open ground
+
+    state = row('P..#.E', '......');
+    expect(unitsHiddenFrom(state, 'player').has('cpu-1')).toBe(true);
+  });
+
+  it('works for the CPU side too, and never lists your own units', () => {
+    const state = createInitialState(1);
+    expect(unitsHiddenFrom(state, 'cpu').has('player-1')).toBe(true);
+    expect([...unitsHiddenFrom(state, 'cpu')].every((id) => id.startsWith('player-'))).toBe(true);
+  });
+
+  it('agrees with visibleEnemiesOf: an enemy is hidden exactly when none of your units can see it', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      let state = createInitialState(seed);
+      // Scatter the CPU units along the open top row so some are in sight and some are not.
+      const spots = [4 + (seed % 3), 8, 11 + (seed % 2), 15];
+      state.units.filter((u) => u.side === 'cpu').forEach((u, i) => {
+        state = updateUnit(state, u.id, { pos: { x: spots[i], y: 0 } });
+      });
+
+      const seenByAnyone = new Set(
+        state.units.filter((u) => u.side === 'player').flatMap((u) => visibleEnemiesOf(state, u).map((e) => e.id))
+      );
+      const hidden = unitsHiddenFrom(state, 'player');
+      for (const enemy of state.units.filter((u) => u.side === 'cpu')) {
+        expect(hidden.has(enemy.id), `seed ${seed} ${enemy.id}`).toBe(!seenByAnyone.has(enemy.id));
+      }
+    }
   });
 });
