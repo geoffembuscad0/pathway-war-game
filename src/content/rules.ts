@@ -37,14 +37,16 @@ export interface Slide {
 }
 
 const CONTROLS: string[][] = [
-  ['Select a unit', '1 to 4, Q / E, or click', 'Tap the unit'],
-  ['Move or shoot', 'Click, or arrows then Enter', 'Tap to preview, tap again to confirm'],
-  ['Cancel', 'Esc or right-click', 'Two-finger tap'],
-  ['Pan the camera', 'Drag or W A S D', 'Drag with one or two fingers'],
-  ['Zoom', 'Wheel or + / -', 'Pinch'],
-  ['Overwatch', 'O or HUD button', 'HUD button'],
-  ['End turn', 'T or HUD button', 'HUD button'],
-  ['Reset camera', '0 or HUD button', 'HUD button'],
+  ['Move the cursor', 'W A S D or arrow keys', 'D-pad (hold to repeat), or tap the board'],
+  ['Act: select, move, shoot', 'L, Enter, Space or click', 'ACT button, or tap twice on the board'],
+  ['Back', 'K, Esc or right-click', 'BACK button, or a two-finger tap'],
+  ['Overwatch', 'I or O', 'WATCH button'],
+  ['Next unit', 'J or E (Q for the previous one)', 'NEXT button'],
+  ['Pick a unit directly', '1 to 4', 'Tap a squad button'],
+  ['End turn', 'T', 'END TURN button'],
+  ['Zoom', 'Wheel or + / -', 'Pinch, or the \u2212 / + buttons'],
+  ['Reset the camera', 'R or 0', 'VIEW button'],
+  ['Pan', 'Drag (the camera also follows the cursor)', 'Drag with one or two fingers'],
   ['Inspect', 'Hover', 'Long-press'],
 ];
 
@@ -153,14 +155,18 @@ export function buildSlides(): Slide[] {
         { label: 'Walls', value: 'Block sight' },
         { label: 'Cover and open tiles', value: 'Do not block sight' },
         { label: 'Units', value: 'Never block sight' },
-        { label: 'Fairness', value: 'If you see an enemy, that enemy sees you' },
+        {
+          label: 'Two-way sight',
+          value: `Walls hide both of you. Only range differs: a Sniper sees ${sniper.sightRange} tiles, a Rifleman ${rifleman.sightRange}`,
+        },
+        { label: 'Fog of war', value: 'Tiles none of your units can see are dimmed, and enemies standing there are hidden' },
       ],
-      note: 'The CPU follows the same rule and only shoots at units it can see.',
+      note: 'A Sniper can spot your Riflemen from beyond their own sight range, so scout before you advance. The CPU follows the same rule and only shoots at units it can see.',
     },
     {
       id: 'controls',
       title: 'Controls',
-      lead: 'Everything works on keyboard and mouse, and on touch.',
+      lead: 'Play with a keyboard and mouse, or with the on-screen console buttons on a phone.',
       table: {
         caption: 'Controls',
         head: ['Action', 'Keyboard and mouse', 'Touch'],

@@ -25,8 +25,9 @@ export interface GameCanvasProps {
  *   |   BOTTOM SCREEN  |                |                     | controls  |
  *   |   (info, squad)  |                |                     | (key caps |
  *   +------------------+                |                     |  shown)   |
- *   |  D-pad    X Y A B|                +---------------------+-----------+
- *   |  SELECT   START  |
+ *   |  VIEW  END TURN  |                +---------------------+-----------+
+ *   |  D-pad    WATCH  |
+ *   |        NEXT BACK ACT|
  *   +------------------+
  *
  * Game (renderer/Game.ts) draws the board and reports snapshots into the game

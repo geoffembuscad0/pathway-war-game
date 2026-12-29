@@ -18,7 +18,13 @@
  *     `onChange` and sends intents back with `dispatch()`.
  *
  * Layers (back to front), all inside `world`, which the camera moves and zooms:
- *   terrain -> highlights -> units -> fx
+ *   terrain -> fog -> highlights -> units -> fx
+ *
+ * FOG OF WAR is its own layer: a translucent dark overlay on every tile none of
+ * your units can see (the terrain stays readable, it is dimmed, never black).
+ * Enemy units standing in it are not drawn, and nothing the player can read or
+ * click gives them away: hover text, previews and highlights all treat a hidden
+ * enemy as if it were not there.
  * Text lives in `overlay`, in screen space, so it stays sharp at any zoom.
  *
  * The CPU opponent plugs in through the `controller` option. Without one, the
@@ -35,6 +41,7 @@ import { createInitialState, getUnit, statsOf, unitAt, unitsOf } from '@/engine/
 import { TERRAIN, inBounds, posKey, samePos } from '@/engine/Grid';
 import { findPath, getReachableTiles } from '@/engine/Pathfinding';
 import { applyAction } from '@/engine/TurnManager';
+import { unitsHiddenFrom, visibleTilesOf } from '@/engine/Visibility';
 import type { Action, Controller, GameEvent, GameState, Pos, Role, Side, Unit } from '@/engine/types';
 import type { InputIntent, InputSource } from './input/InputIntent';
 import { InputManager } from './input/InputManager';
@@ -59,6 +66,7 @@ const COLOR = {
   ally: 0x62a6d8,
   enemy: 0xe0684c,
   outline: 0x14201a,
+  fog: 0x0b110d,
   hpGood: 0x8fc65a,
   hpWarn: 0xe0c050,
   hpLow: 0xe0684c,
@@ -70,6 +78,9 @@ const COLOR = {
  * the canvas (the console layout in GameCanvas.tsx), so nothing covers the board.
  */
 const INSETS = { top: 8, bottom: 8, side: 8 } as const;
+
+/** How dark the fog is. 0 = clear, 1 = black. Well below 1, so the terrain under it stays readable. */
+const FOG_ALPHA = 0.55;
 
 /** Never pan the board further than this many pixels off the screen edge. */
 const PAN_MARGIN_PX = 48;
@@ -121,6 +132,8 @@ export interface GameOptions {
   initialState: GameState;
   /** The CPU brain. Without one, the CPU ends its phase straight away. */
   controller?: Controller;
+  /** Fog of war: dim what your units cannot see and hide the enemies in it. On by default. */
+  fog?: boolean;
   onChange?: (snapshot: GameSnapshot) => void;
 }
 
@@ -150,11 +163,13 @@ export class Game {
   private readonly world = new Container();
   private readonly terrain = new Graphics();
   private readonly highlights = new Graphics();
+  private readonly fogLayer = new Graphics();
   private readonly unitLayer = new Container();
   private readonly fx = new Container();
   private readonly overlay = new Container();
 
   private readonly controller?: Controller;
+  private readonly fog: boolean;
   private readonly onChange?: (snapshot: GameSnapshot) => void;
 
   private input: InputManager | null = null;
@@ -164,6 +179,13 @@ export class Game {
 
   private state: GameState;
   private squadIds: string[];
+
+  /** Tiles (as "x,y" keys) your units can see right now, or null when fog is off. */
+  private visible: Set<string> | null = null;
+  /** Enemy units standing in the fog. They are not drawn and never show up in the UI. */
+  private hiddenIds = new Set<string>();
+  /** The state as the player knows it: the real one with the hidden enemies left out. Used for move highlights and paths. */
+  private viewState: GameState;
 
   private selectedId: string | null = null;
   private reachable = new Map<string, number>();
@@ -188,6 +210,8 @@ export class Game {
     this.state = options.initialState;
     this.squadIds = unitsOf(options.initialState, 'player').map((u) => u.id);
     this.controller = options.controller;
+    this.fog = options.fog ?? true;
+    this.viewState = options.initialState;
     this.onChange = options.onChange;
   }
 
@@ -215,7 +239,7 @@ export class Game {
     this.app.canvas.style.display = 'block';
     host.appendChild(this.app.canvas);
 
-    this.world.addChild(this.terrain, this.highlights, this.unitLayer, this.fx);
+    this.world.addChild(this.terrain, this.fogLayer, this.highlights, this.unitLayer, this.fx);
     this.app.stage.addChild(this.world, this.overlay);
 
     this.chanceLabel = new Text({
@@ -384,7 +408,7 @@ export class Game {
     this.hint = '';
     if (!this.canAct()) return;
 
-    const occupant = unitAt(this.state, tile);
+    const occupant = this.knownUnitAt(tile);
 
     // Your own unit: select it (tap the selected one again to deselect).
     if (occupant && occupant.side === 'player') {
@@ -407,7 +431,7 @@ export class Game {
         return;
       }
     } else if (this.reachable.has(posKey(tile))) {
-      const path = findPath(this.state, selected.id, tile);
+      const path = findPath(this.viewState, selected.id, tile);
       if (path) action = { type: 'move', unitId: selected.id, path };
     } else {
       this.say('Out of reach');
@@ -495,7 +519,8 @@ export class Game {
   private async applyAndPlay(action: Action): Promise<boolean> {
     const result = applyAction(this.state, action);
     if (result.error) {
-      this.hint = result.error;
+      // With fog on, "occupied" can only mean an enemy you cannot see is standing in the way.
+      this.hint = this.fog && /occupied/i.test(result.error) ? 'Something is in the way' : result.error;
       return false;
     }
     this.state = result.state;
@@ -557,7 +582,7 @@ export class Game {
       return;
     }
     const acting = this.canAct();
-    this.reachable = acting ? getReachableTiles(this.state, unit.id) : new Map();
+    this.reachable = acting ? getReachableTiles(this.viewState, unit.id) : new Map();
     this.targets = acting ? getShootTargets(this.state, unit.id) : [];
   }
 
@@ -602,14 +627,26 @@ export class Game {
   private async animateMove(id: string, path: Pos[]): Promise<void> {
     const view = this.views.get(id);
     if (!view) return;
+
+    // An enemy walking about in the fog is not shown, and its steps are not animated.
+    const canHide = this.fog && view.side !== 'player';
+    let previous: Pos = { x: Math.floor(view.root.x / TILE), y: Math.floor(view.root.y / TILE) };
+
     for (const step of path) {
-      const from = { x: view.root.x, y: view.root.y };
       const to = tileCenter(step);
-      await this.tween(MOVE_MS_PER_TILE, (k) => {
-        view.root.x = from.x + (to.x - from.x) * k;
-        view.root.y = from.y + (to.y - from.y) * k;
-      });
-      if (this.destroyed) return;
+      if (canHide && !this.isTileVisible(previous) && !this.isTileVisible(step)) {
+        view.root.visible = false;
+        view.root.position.set(to.x, to.y);
+      } else {
+        view.root.visible = true;
+        const from = { x: view.root.x, y: view.root.y };
+        await this.tween(MOVE_MS_PER_TILE, (k) => {
+          view.root.x = from.x + (to.x - from.x) * k;
+          view.root.y = from.y + (to.y - from.y) * k;
+        });
+        if (this.destroyed) return;
+      }
+      previous = step;
     }
   }
 
@@ -617,6 +654,12 @@ export class Game {
     const attacker = this.views.get(event.attackerId);
     const target = this.views.get(event.targetId);
     if (!attacker || !target) return;
+
+    // A fight between two units you cannot see is not shown (the numbers still update quietly).
+    if (!attacker.root.visible && !target.root.visible) {
+      if (event.hit) target.displayHp = Math.max(0, target.displayHp - event.damage);
+      return;
+    }
 
     const from = { x: attacker.root.x, y: attacker.root.y };
     const to = { x: target.root.x, y: target.root.y };
@@ -647,6 +690,12 @@ export class Game {
   private async animateDeath(id: string): Promise<void> {
     const view = this.views.get(id);
     if (!view) return;
+    if (!view.root.visible) {
+      // It died in the fog: nothing to see.
+      view.root.destroy({ children: true });
+      this.views.delete(id);
+      return;
+    }
     await this.tween(320, (k) => {
       view.root.alpha = 1 - k;
       view.root.scale.set(1 - 0.5 * k);
@@ -906,6 +955,61 @@ export class Game {
         this.views.delete(id);
       }
     }
+
+    this.updateVision();
+  }
+
+  // -------------------------------------------------------------------------
+  // Fog of war
+  // -------------------------------------------------------------------------
+
+  /** Works out what the player can see now, hides the enemies in the fog, and redraws the fog layer. */
+  private updateVision(): void {
+    if (!this.fog) {
+      this.visible = null;
+      this.hiddenIds = new Set();
+      this.viewState = this.state;
+      this.fogLayer.clear();
+      return;
+    }
+
+    this.visible = visibleTilesOf(this.state, 'player');
+    this.hiddenIds = unitsHiddenFrom(this.state, 'player');
+    this.viewState =
+      this.hiddenIds.size === 0
+        ? this.state
+        : { ...this.state, units: this.state.units.filter((u) => !this.hiddenIds.has(u.id)) };
+
+    for (const [id, view] of this.views) view.root.visible = !this.hiddenIds.has(id);
+    this.drawFog();
+  }
+
+  /** One translucent dark square over every tile you cannot see. Dimmed, never black. */
+  private drawFog(): void {
+    const g = this.fogLayer;
+    g.clear();
+    const visible = this.visible;
+    if (!visible) return;
+
+    let fogged = 0;
+    for (let y = 0; y < this.state.height; y++) {
+      for (let x = 0; x < this.state.width; x++) {
+        if (visible.has(`${x},${y}`)) continue;
+        g.rect(x * TILE, y * TILE, TILE, TILE);
+        fogged++;
+      }
+    }
+    if (fogged > 0) g.fill({ color: COLOR.fog, alpha: FOG_ALPHA });
+  }
+
+  private isTileVisible(pos: Pos): boolean {
+    return this.visible === null || this.visible.has(posKey(pos));
+  }
+
+  /** The unit on a tile as far as the player knows: an enemy in the fog does not count. */
+  private knownUnitAt(pos: Pos): Unit | undefined {
+    const unit = unitAt(this.state, pos);
+    return unit && !this.hiddenIds.has(unit.id) ? unit : undefined;
   }
 
   private createView(unit: Unit): UnitView {
@@ -997,8 +1101,8 @@ export class Game {
     const focus = this.pendingTile ?? this.hoverTile;
     if (!focus) return;
 
-    if (acting && selected && !unitAt(this.state, focus) && this.reachable.has(posKey(focus))) {
-      const path = findPath(this.state, selected.id, focus);
+    if (acting && selected && !this.knownUnitAt(focus) && this.reachable.has(posKey(focus))) {
+      const path = findPath(this.viewState, selected.id, focus);
       if (path && path.length > 0) {
         const start = tileCenter(selected.pos);
         g.moveTo(start.x, start.y);
@@ -1028,7 +1132,7 @@ export class Game {
     const selected = this.selected();
 
     if (focus && selected && this.canAct()) {
-      const occupant = unitAt(this.state, focus);
+      const occupant = this.knownUnitAt(focus);
 
       if (occupant && occupant.side !== selected.side) {
         if (this.targets.some((t) => t.id === occupant.id)) {
@@ -1083,21 +1187,24 @@ export class Game {
   }
 
   private describeTile(pos: Pos): string {
-    const unit = unitAt(this.state, pos);
+    const unit = this.knownUnitAt(pos);
     if (unit) {
       const stats = statsOf(unit);
       const owner = unit.side === 'player' ? 'Your' : 'Enemy';
       const watch = unit.overwatch ? ', on overwatch' : '';
       return `${owner} ${unit.role}: HP ${unit.hp}/${unit.maxHp}, AP ${unit.ap}/${unit.maxAp}, accuracy ${stats.accuracy}%, damage ${stats.damage}${watch}`;
     }
-    switch (this.state.tiles[pos.y][pos.x]) {
-      case 'cover':
-        return `Cover: costs ${TERRAIN.cover.moveCost} AP to enter, shots at it are ${TERRAIN.cover.coverPenalty}% less likely to hit`;
-      case 'wall':
-        return 'Wall: blocks movement and line of sight';
-      default:
-        return 'Open ground';
-    }
+    const terrain = ((): string => {
+      switch (this.state.tiles[pos.y][pos.x]) {
+        case 'cover':
+          return `Cover: costs ${TERRAIN.cover.moveCost} AP to enter, shots at it are ${TERRAIN.cover.coverPenalty}% less likely to hit`;
+        case 'wall':
+          return 'Wall: blocks movement and line of sight';
+        default:
+          return 'Open ground';
+      }
+    })();
+    return this.isTileVisible(pos) ? terrain : `${terrain} (out of sight)`;
   }
 
   private defaultMessage(): string {
@@ -1105,9 +1212,9 @@ export class Game {
     if (s.winner) return s.winner === 'player' ? 'Victory. The enemy squad is wiped out.' : 'Defeat. Your squad is down.';
     if (s.activeSide === 'cpu' || this.busy) return 'Enemy phase\u2026';
     const unit = this.selected();
-    if (!unit) return 'Select a unit: tap it, or move the cursor onto it and press A';
+    if (!unit) return 'Select a unit: tap it, or move the cursor onto it and press ACT';
     if (unit.ap === 0) return 'This unit has no AP left';
-    return 'Aim at a blue tile to move, or a red target to shoot, then press A';
+    return 'Aim at a blue tile to move, or a red target to shoot, then press ACT';
   }
 
   private snapshot(): GameSnapshot {

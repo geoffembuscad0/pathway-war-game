@@ -70,6 +70,17 @@ Overwatch turns a unit into a trap. Set it when you do not want to advance but w
 
 You can only shoot what you can see. A straight line between two tiles must not cross a wall, and the target must be within the shooter's sight range. Units do not block sight.
 
+Walls hide both sides equally, but a Sniper sees further (12 tiles) than a Rifleman (8), so a Sniper can spot a Rifleman that cannot see it back.
+
+### Fog of war
+
+Tiles that none of your units can see are dimmed, and enemies standing on them are hidden. The terrain stays readable, so you can still plan a route; only what is out there is unknown. Your units reveal what they can see, so the fog lifts as you advance and closes behind you.
+
+- Hover over a dimmed tile and the info line says it is out of sight.
+- A hidden enemy never shows up in highlights, hover text or previews. If you walk into one, the move stops with "Something is in the way".
+- Enemies that move or fight in the fog are not shown, and their moves are skipped quickly.
+- The enemy count at the top (`CPU 4`) still shows how many are left.
+
 ### Tips
 
 - Move into cover before you end your turn.
@@ -81,23 +92,41 @@ You can only shoot what you can see. A straight line between two tiles must not 
 
 ## Controls
 
-Play with a keyboard and mouse on a computer, or with touch on a phone or tablet.
+The game is laid out like a handheld console. On a phone in portrait mode the board is the top screen, an info panel with your squad is the bottom screen, and a control deck sits underneath. On a computer you use the keyboard, and the same deck shows which key is which and lights up as you press it.
 
-| Action | Keyboard | Mouse | Touch |
-|---|---|---|---|
-| Select a unit | `1`-`4`, or `Q` / `E` for previous / next | Click the unit | Tap the unit |
-| Move or shoot | Arrow keys to aim, `Enter` or `Space` to confirm | Click the tile or enemy | Tap to preview, tap again to confirm |
-| Cancel / deselect | `Esc` | Right-click | Two-finger tap |
-| Overwatch | `O` | Overwatch button | Overwatch button |
-| End turn | `T` | End Turn button | End Turn button |
-| Pan the camera | `W` `A` `S` `D` | Drag | Drag with one or two fingers |
-| Zoom | `+` / `-` | Mouse wheel, or the HUD buttons | Pinch, or the HUD buttons |
-| Reset the camera | `0` | Reset button | Reset button |
-| Inspect a unit or tile | Move the cursor over it | Hover | Long-press |
+The four action buttons are arranged like the keys that press them: `I` on top and `J` `K` `L` in a row under it, the same upside-down T as `W` `A` `S` `D`.
 
-On touch screens the first tap previews a move or shot (path or hit chance) and the second tap on the same spot confirms it.
+```
+VIEW                    END TURN
 
-The squad buttons along the bottom show each unit's HP and AP, and select it with a click or tap (the same as keys `1`-`4`). Orders are ignored while the CPU is playing, but you can still pan, zoom and inspect.
+  D-pad                  WATCH (I)
+  (W A S D)     NEXT (J)  BACK (K)  ACT (L)
+```
+
+| Button | Key | What it does |
+|---|---|---|
+| **D-pad** | `W` `A` `S` `D` or the arrow keys | Move the tile cursor (hold to repeat). The first press shows the cursor on your unit |
+| **ACT** | `L`, `Enter` or `Space` | Act at the cursor: select your unit, move there, or shoot the enemy there |
+| **BACK** | `K` or `Esc` | Cancel or deselect |
+| **WATCH** | `I` or `O` | Overwatch |
+| **NEXT** | `J` or `E` | Next unit that can still act (`Q` goes to the previous one) |
+| **END TURN** | `T` | End your turn |
+| **VIEW** | `R` or `0` | Reset the camera |
+
+More controls:
+
+| Action | Keyboard and mouse | Touch |
+|---|---|---|
+| Select a unit directly | `1`-`4`, or click its squad button | Tap its squad button |
+| Move or shoot | Click the tile or enemy | Tap to preview, tap again to confirm |
+| Cancel | Right-click | Two-finger tap |
+| Pan the camera | Drag (the camera also follows the cursor) | Drag with one or two fingers |
+| Zoom | `+` / `-`, mouse wheel, or the `-` / `+` buttons | Pinch, or the `-` / `+` buttons |
+| Inspect a unit or tile | Hover, or move the cursor onto it | Long-press |
+
+A typical turn with the pad: press **NEXT** to select a unit (or move the cursor onto one and press **ACT**), move the cursor to a blue tile or a red enemy to see the path or the hit chance, then press **ACT** again to move or shoot. Press **END TURN** when you are done.
+
+Orders are ignored while the CPU is playing, but you can still pan, zoom and inspect. The keys are all listed in one table, `PAD_BINDINGS` in `src/renderer/input/KeyBindings.ts`, so changing a key changes the game and the on-screen legend together.
 
 ---
 
@@ -109,7 +138,7 @@ The CPU plays by the same rules as you. On its turn, it:
 2. Scores them: kills, expected damage, danger from your line of sight, and available cover.
 3. Picks one of the best options (with a bit of randomness) and repeats until it is done.
 
-It only shoots at units it can actually see, and it will use overwatch when it has nothing safe to do. It also avoids walking into your overwatch, goes around walls instead of hugging them, and gets bolder as the match drags on. A simpler "walk toward and shoot" CPU (`SimpleCpuController`) is kept for testing.
+It only shoots at units it can actually see, and it will use overwatch when it has nothing safe to do. Fog of war is for you only: the CPU always knows where your squad is when it decides where to walk. It also avoids walking into your overwatch, goes around walls instead of hugging them, and gets bolder as the match drags on. A simpler "walk toward and shoot" CPU (`SimpleCpuController`) is kept for testing.
 
 ---
 
@@ -149,7 +178,7 @@ Open [http://localhost:3000](http://localhost:3000) and press **Start skirmish**
 - [Next.js](https://nextjs.org): app framework, routing, project structure
 - [PixiJS](https://pixijs.com) v8: board, units and animations, plus the parallax backdrop on the How to Play page
 - TypeScript: the game engine is plain TS with no UI dependencies
-- [Zustand](https://zustand-demo.pmnd.rs): installed for the UI and game state bridge; the store is not built yet, so the HUD reads snapshots from the game scene for now
+- [Zustand](https://zustand-demo.pmnd.rs): one store per match screen, the bridge between the Pixi scene and the React screens and control deck
 - [Vitest](https://vitest.dev): engine, input and CPU tests
 
 See [`documentation.md`](./documentation.md) for the full MVP specification, architecture, and build plan.
@@ -166,14 +195,16 @@ See [`documentation.md`](./documentation.md) for the full MVP specification, arc
 - [x] Playable skirmish from menu to victory screen
 - [x] How to Play slideshow with a parallax backdrop
 - [x] Loading screen and preloader
+- [x] Zustand game store
+- [x] Console-style layout and controls (D-pad, WATCH / NEXT / BACK / ACT in an upside-down T, END TURN and VIEW, key map)
+- [x] Fog of war (a dimmed layer over unseen tiles, hidden enemies)
 
 **Next**
-- Zustand store for the HUD
 - Sprite art and audio
 - Balance tuning from playtests
+- A dedicated landscape-phone layout (D-pad left of the screen, buttons right)
 
 **Later**
-- Fog of war
 - Undo and save/load
 - Campaign with persistent squads and promotions
 - More unit types (medic, machine gunner, engineer) and grenades

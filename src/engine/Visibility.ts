@@ -16,7 +16,9 @@
  *     right in front of you, and standing in cover does not hide you from
  *     the tile you are looking at.
  *   - Sight range uses Chebyshev distance, the same as shooting range.
- *   - Visibility is SYMMETRIC: if A sees B, then B sees A.
+ *   - Line of sight is SYMMETRIC: walls hide A from B exactly as they hide B from A.
+ *     Sight RANGE belongs to each unit, so a Sniper (12) can see a Rifleman (8) that
+ *     cannot see it back.
  *
  * This file only reads state; it never changes it. The CPU uses it too, so
  * the CPU can only target what it could really see, even with fog of war off.
