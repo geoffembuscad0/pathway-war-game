@@ -4,20 +4,27 @@
  * The one place that says which key does what. It is plain data and pure
  * functions with no DOM access, so it is trivial to test and to change.
  *
- * The game is laid out like a handheld console: a D-pad, four face buttons and
- * Start / Select. The keyboard, the on-screen controller and the key-press
- * highlight on that controller all read the table below, so they cannot drift.
+ * The on-screen controller has a D-pad and four action buttons laid out like
+ * the keys that press them: I J K L on a keyboard is an upside-down T, and so
+ * is the action cluster. The keyboard, the on-screen controller and the
+ * key-press highlight on that controller all read the table below, so they
+ * cannot drift apart.
  *
  * Keys are matched by `event.code` (the physical key position), not by the
  * character typed. That keeps WASD working on AZERTY, Dvorak and other layouts.
  *
- *   D-pad       W A S D, or the arrow keys     move the tile cursor
- *   A  (right)  L, Enter or Space              act at the cursor: select, move or shoot
- *   B  (bottom) K or Esc                       back: cancel or deselect
- *   X  (top)    I or O                         overwatch
- *   Y  (left)   J or E                         next unit (Q for the previous one)
- *   Start       T                              end turn
- *   Select      R or 0                         reset the camera
+ *   D-pad        W A S D, or the arrow keys     move the tile cursor
+ *
+ *                      WATCH (I)
+ *             NEXT (J)  BACK (K)  ACT (L)
+ *
+ *   ACT   L, Enter or Space   act at the cursor: select, move or shoot
+ *   BACK  K or Esc            cancel or deselect
+ *   WATCH I or O              overwatch
+ *   NEXT  J or E              next unit (Q for the previous one)
+ *
+ *   END TURN  T               end your turn
+ *   VIEW      R or 0          reset the camera
  *
  *   1 - 9       select unit by number
  *   + / -       zoom in / out
@@ -30,7 +37,17 @@ import type { InputIntent } from './InputIntent';
 /** How much one key press zooms. Zooming out is the exact inverse of zooming in. */
 export const KEY_ZOOM_FACTOR = 1.25;
 
-export type PadButton = 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'x' | 'y' | 'start' | 'select';
+export type PadButton =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'act'
+  | 'back'
+  | 'watch'
+  | 'next'
+  | 'endTurn'
+  | 'view';
 
 export interface PadBinding {
   /** What pressing the button does. The on-screen button and the key send the same thing. */
@@ -46,12 +63,12 @@ export const PAD_BINDINGS: Readonly<Record<PadButton, PadBinding>> = {
   down: { intent: { type: 'moveCursor', dx: 0, dy: 1 }, codes: ['KeyS', 'ArrowDown'], label: 'S' },
   left: { intent: { type: 'moveCursor', dx: -1, dy: 0 }, codes: ['KeyA', 'ArrowLeft'], label: 'A' },
   right: { intent: { type: 'moveCursor', dx: 1, dy: 0 }, codes: ['KeyD', 'ArrowRight'], label: 'D' },
-  a: { intent: { type: 'confirm' }, codes: ['KeyL', 'Enter', 'NumpadEnter', 'Space'], label: 'L' },
-  b: { intent: { type: 'cancel' }, codes: ['KeyK', 'Escape'], label: 'K' },
-  x: { intent: { type: 'overwatch' }, codes: ['KeyI', 'KeyO'], label: 'I' },
-  y: { intent: { type: 'cycleUnit', direction: 1 }, codes: ['KeyJ', 'KeyE'], label: 'J' },
-  start: { intent: { type: 'endTurn' }, codes: ['KeyT'], label: 'T' },
-  select: { intent: { type: 'resetCamera' }, codes: ['KeyR', 'Digit0', 'Numpad0'], label: 'R' },
+  act: { intent: { type: 'confirm' }, codes: ['KeyL', 'Enter', 'NumpadEnter', 'Space'], label: 'L' },
+  back: { intent: { type: 'cancel' }, codes: ['KeyK', 'Escape'], label: 'K' },
+  watch: { intent: { type: 'overwatch' }, codes: ['KeyI', 'KeyO'], label: 'I' },
+  next: { intent: { type: 'cycleUnit', direction: 1 }, codes: ['KeyJ', 'KeyE'], label: 'J' },
+  endTurn: { intent: { type: 'endTurn' }, codes: ['KeyT'], label: 'T' },
+  view: { intent: { type: 'resetCamera' }, codes: ['KeyR', 'Digit0', 'Numpad0'], label: 'R' },
 };
 
 const BUTTON_FOR_CODE = new Map<string, PadButton>(

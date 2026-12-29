@@ -24,37 +24,37 @@ describe('mapKeyToIntent: the D-pad', () => {
   });
 });
 
-describe('mapKeyToIntent: the face buttons', () => {
-  it('maps L (A button) and Enter / Space to act', () => {
+describe('mapKeyToIntent: the action buttons', () => {
+  it('maps L (ACT) and Enter / Space to act', () => {
     expect(mapKeyToIntent('KeyL')).toEqual({ type: 'confirm' });
     expect(mapKeyToIntent('Enter')).toEqual({ type: 'confirm' });
     expect(mapKeyToIntent('NumpadEnter')).toEqual({ type: 'confirm' });
     expect(mapKeyToIntent('Space')).toEqual({ type: 'confirm' });
   });
 
-  it('maps K (B button) and Escape to back', () => {
+  it('maps K (BACK) and Escape to back', () => {
     expect(mapKeyToIntent('KeyK')).toEqual({ type: 'cancel' });
     expect(mapKeyToIntent('Escape')).toEqual({ type: 'cancel' });
   });
 
-  it('maps I (X button) and O to overwatch', () => {
+  it('maps I (WATCH) and O to overwatch', () => {
     expect(mapKeyToIntent('KeyI')).toEqual({ type: 'overwatch' });
     expect(mapKeyToIntent('KeyO')).toEqual({ type: 'overwatch' });
   });
 
-  it('maps J (Y button) and E to the next unit, and Q to the previous one', () => {
+  it('maps J (NEXT) and E to the next unit, and Q to the previous one', () => {
     expect(mapKeyToIntent('KeyJ')).toEqual({ type: 'cycleUnit', direction: 1 });
     expect(mapKeyToIntent('KeyE')).toEqual({ type: 'cycleUnit', direction: 1 });
     expect(mapKeyToIntent('KeyQ')).toEqual({ type: 'cycleUnit', direction: -1 });
   });
 });
 
-describe('mapKeyToIntent: Start, Select and the rest', () => {
-  it('maps T (Start) to end turn', () => {
+describe('mapKeyToIntent: End turn, View and the rest', () => {
+  it('maps T (END TURN) to end turn', () => {
     expect(mapKeyToIntent('KeyT')).toEqual({ type: 'endTurn' });
   });
 
-  it('maps R (Select) and 0 to reset the camera', () => {
+  it('maps R (VIEW) and 0 to reset the camera', () => {
     expect(mapKeyToIntent('KeyR')).toEqual({ type: 'resetCamera' });
     expect(mapKeyToIntent('Digit0')).toEqual({ type: 'resetCamera' });
     expect(mapKeyToIntent('Numpad0')).toEqual({ type: 'resetCamera' });
@@ -87,15 +87,15 @@ describe('mapKeyToIntent: Start, Select and the rest', () => {
     const first = mapKeyToIntent('KeyL');
     const second = mapKeyToIntent('KeyL');
     expect(first).not.toBe(second);
-    expect(first).not.toBe(PAD_BINDINGS.a.intent);
+    expect(first).not.toBe(PAD_BINDINGS.act.intent);
   });
 });
 
 describe('the pad table', () => {
   const buttons = Object.keys(PAD_BINDINGS) as PadButton[];
 
-  it('has all ten console buttons', () => {
-    expect(buttons.sort()).toEqual(['a', 'b', 'down', 'left', 'right', 'select', 'start', 'up', 'x', 'y']);
+  it('has all ten controller buttons', () => {
+    expect(buttons.sort()).toEqual(['act', 'back', 'down', 'endTurn', 'left', 'next', 'right', 'up', 'view', 'watch']);
   });
 
   it('never gives one key to two buttons', () => {
@@ -116,10 +116,10 @@ describe('the pad table', () => {
   });
 
   it('finds the button for a key, so the on-screen button can light up', () => {
-    expect(padButtonForCode('KeyL')).toBe('a');
-    expect(padButtonForCode('Space')).toBe('a');
+    expect(padButtonForCode('KeyL')).toBe('act');
+    expect(padButtonForCode('Space')).toBe('act');
     expect(padButtonForCode('ArrowLeft')).toBe('left');
-    expect(padButtonForCode('KeyT')).toBe('start');
+    expect(padButtonForCode('KeyT')).toBe('endTurn');
     expect(padButtonForCode('KeyZ')).toBeNull();
   });
 });
@@ -137,5 +137,14 @@ describe('isRepeatable', () => {
     expect(isRepeatable({ type: 'overwatch' })).toBe(false);
     expect(isRepeatable({ type: 'cancel' })).toBe(false);
     expect(isRepeatable({ type: 'cycleUnit', direction: 1 })).toBe(false);
+  });
+});
+
+describe('the action cluster mirrors the keyboard', () => {
+  it('uses I J K L, the upside-down T, for WATCH on top and NEXT, BACK, ACT in the row below', () => {
+    expect(PAD_BINDINGS.watch.label).toBe('I');
+    expect(PAD_BINDINGS.next.label).toBe('J');
+    expect(PAD_BINDINGS.back.label).toBe('K');
+    expect(PAD_BINDINGS.act.label).toBe('L');
   });
 });

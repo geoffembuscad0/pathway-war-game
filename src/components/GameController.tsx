@@ -8,12 +8,14 @@ import { useGameStore } from '@/store/GameStoreProvider';
 import { selectCanAct, selectCanOverwatch } from '@/store/gameStore';
 
 /**
- * The on-screen console controller, laid out like a handheld:
+ * The on-screen controller. The action buttons are laid out like the keys that
+ * press them, I J K L on a keyboard, which is an upside-down T (the same shape
+ * as W A S D):
  *
- *      D-pad                          X
- *     (move the cursor)             Y   A
- *                                     B
- *            SELECT     START
+ *   VIEW                              END TURN
+ *
+ *      D-pad                       WATCH
+ *   (move the cursor)         NEXT  BACK  ACT
  *
  * Each button runs the same store command that its key runs, so a tap, a click
  * and a key press all travel the same path into the game. On a computer
@@ -41,115 +43,112 @@ export default function ControlDeck() {
   return (
     <section
       aria-label="Controls"
-      className="flex-none select-none px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3"
+      className="flex-none select-none px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2"
     >
-      <div className="mx-auto flex max-w-sm items-center justify-between">
-        {/* D-pad */}
-        <div role="group" aria-label="D-pad" className="grid grid-cols-3 grid-rows-3">
-          <DPadKey
-            button="up"
-            label="Move cursor up"
-            cell="col-start-2 row-start-1 rounded-t-xl"
-            turn=""
-            disabled={!canAct}
-            pressed={pressed.has('up')}
-            onPress={() => moveCursor(0, -1)}
+      <div className="mx-auto max-w-sm">
+        {/* The two less frequent buttons sit at the top, out of the way of the thumbs. */}
+        <div className="mb-3 flex justify-between">
+          <PillKey
+            button="view"
+            name="VIEW"
+            label="Reset view"
+            disabled={false}
+            pressed={pressed.has('view')}
+            onPress={resetCamera}
           />
-          <DPadKey
-            button="left"
-            label="Move cursor left"
-            cell="col-start-1 row-start-2 rounded-l-xl"
-            turn="-rotate-90"
+          <PillKey
+            button="endTurn"
+            name="END TURN"
+            label="End turn"
+            strong
             disabled={!canAct}
-            pressed={pressed.has('left')}
-            onPress={() => moveCursor(-1, 0)}
-          />
-          <div aria-hidden="true" className="col-start-2 row-start-2 bg-ground" />
-          <DPadKey
-            button="right"
-            label="Move cursor right"
-            cell="col-start-3 row-start-2 rounded-r-xl"
-            turn="rotate-90"
-            disabled={!canAct}
-            pressed={pressed.has('right')}
-            onPress={() => moveCursor(1, 0)}
-          />
-          <DPadKey
-            button="down"
-            label="Move cursor down"
-            cell="col-start-2 row-start-3 rounded-b-xl"
-            turn="rotate-180"
-            disabled={!canAct}
-            pressed={pressed.has('down')}
-            onPress={() => moveCursor(0, 1)}
+            pressed={pressed.has('endTurn')}
+            onPress={endTurn}
           />
         </div>
 
-        {/* Face buttons, in the console diamond */}
-        <div role="group" aria-label="Action buttons" className="relative h-40 w-40">
-          <FaceKey
-            button="x"
-            letter="X"
-            caption="WATCH"
-            label="Overwatch"
-            place="left-1/2 top-0 -translate-x-1/2"
-            disabled={!canOverwatch}
-            pressed={pressed.has('x')}
-            onPress={overwatch}
-          />
-          <FaceKey
-            button="y"
-            letter="Y"
-            caption="NEXT"
-            label="Next unit"
-            place="left-0 top-1/2 -translate-y-1/2"
-            disabled={!canAct}
-            pressed={pressed.has('y')}
-            onPress={() => cycleUnit(1)}
-          />
-          <FaceKey
-            button="a"
-            letter="A"
-            caption="ACT"
-            label="Act: select, move or shoot at the cursor"
-            place="right-0 top-1/2 -translate-y-1/2"
-            accent
-            disabled={!canAct}
-            pressed={pressed.has('a')}
-            onPress={confirm}
-          />
-          <FaceKey
-            button="b"
-            letter="B"
-            caption="BACK"
-            label="Back: cancel or deselect"
-            place="bottom-0 left-1/2 -translate-x-1/2"
-            disabled={!canAct}
-            pressed={pressed.has('b')}
-            onPress={cancel}
-          />
-        </div>
-      </div>
+        <div className="flex items-center justify-between">
+          {/* D-pad */}
+          <div role="group" aria-label="D-pad" className="grid grid-cols-3 grid-rows-3">
+            <DPadKey
+              button="up"
+              label="Move cursor up"
+              cell="col-start-2 row-start-1 rounded-t-xl"
+              turn=""
+              disabled={!canAct}
+              pressed={pressed.has('up')}
+              onPress={() => moveCursor(0, -1)}
+            />
+            <DPadKey
+              button="left"
+              label="Move cursor left"
+              cell="col-start-1 row-start-2 rounded-l-xl"
+              turn="-rotate-90"
+              disabled={!canAct}
+              pressed={pressed.has('left')}
+              onPress={() => moveCursor(-1, 0)}
+            />
+            <div aria-hidden="true" className="col-start-2 row-start-2 bg-ground" />
+            <DPadKey
+              button="right"
+              label="Move cursor right"
+              cell="col-start-3 row-start-2 rounded-r-xl"
+              turn="rotate-90"
+              disabled={!canAct}
+              pressed={pressed.has('right')}
+              onPress={() => moveCursor(1, 0)}
+            />
+            <DPadKey
+              button="down"
+              label="Move cursor down"
+              cell="col-start-2 row-start-3 rounded-b-xl"
+              turn="rotate-180"
+              disabled={!canAct}
+              pressed={pressed.has('down')}
+              onPress={() => moveCursor(0, 1)}
+            />
+          </div>
 
-      <div className="mt-3 flex justify-center gap-8">
-        <PillKey
-          button="select"
-          name="SELECT"
-          caption="VIEW"
-          label="Reset view"
-          disabled={false}
-          pressed={pressed.has('select')}
-          onPress={resetCamera}
-        />
-        <PillKey
-          button="start"
-          name="START"
-          caption="END TURN"
-          label="End turn"
-          disabled={!canAct}
-          pressed={pressed.has('start')}
-          onPress={endTurn}
-        />
+          {/* Action buttons: one on top, three in a row under it (an upside-down T, like I / J K L) */}
+          <div role="group" aria-label="Action buttons" className="grid grid-cols-3 grid-rows-2 gap-1.5">
+            <ActionKey
+              button="watch"
+              caption="WATCH"
+              label="Overwatch"
+              cell="col-start-2 row-start-1"
+              disabled={!canOverwatch}
+              pressed={pressed.has('watch')}
+              onPress={overwatch}
+            />
+            <ActionKey button="next"
+              caption="NEXT"
+              label="Next unit"
+              cell="col-start-1 row-start-2"
+              disabled={!canAct}
+              pressed={pressed.has('next')}
+              onPress={() => cycleUnit(1)}
+            />
+            <ActionKey
+              button="back"
+              caption="BACK"
+              label="Back: cancel or deselect"
+              cell="col-start-2 row-start-2"
+              disabled={!canAct}
+              pressed={pressed.has('back')}
+              onPress={cancel}
+            />
+            <ActionKey
+              button="act"
+              caption="ACT"
+              label="Act: select, move or shoot at the cursor"
+              cell="col-start-3 row-start-2"
+              accent
+              disabled={!canAct}
+              pressed={pressed.has('act')}
+              onPress={confirm}
+            />
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -161,6 +160,8 @@ export default function ControlDeck() {
 
 const BASE =
   'pointer-events-auto relative touch-none select-none font-display font-semibold transition-transform duration-75 motion-reduce:transition-none disabled:opacity-35 enabled:active:scale-95 data-[pressed=true]:scale-95';
+
+const PRESSED = 'enabled:active:bg-paper enabled:active:text-field data-[pressed=true]:bg-paper data-[pressed=true]:text-field';
 
 function DPadKey({
   button,
@@ -186,7 +187,7 @@ function DPadKey({
       pressed={pressed}
       repeat
       onPress={onPress}
-      className={`${BASE} ${cell} flex h-12 w-12 items-center justify-center border-2 border-paper/50 bg-ground text-paper enabled:active:bg-paper enabled:active:text-field data-[pressed=true]:bg-paper data-[pressed=true]:text-field`}
+      className={`${BASE} ${PRESSED} ${cell} flex h-12 w-12 items-center justify-center border-2 border-paper/50 bg-ground text-paper`}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" className={`h-5 w-5 fill-current ${turn}`}>
         <path d="M12 6l7 11H5z" />
@@ -196,28 +197,26 @@ function DPadKey({
   );
 }
 
-function FaceKey({
+function ActionKey({
   button,
-  letter,
   caption,
   label,
-  place,
+  cell,
   accent = false,
   disabled,
   pressed,
   onPress,
 }: {
   button: PadButton;
-  letter: string;
   caption: string;
   label: string;
-  place: string;
+  cell: string;
   accent?: boolean;
   disabled: boolean;
   pressed: boolean;
   onPress: () => void;
 }) {
-  const tone = accent ? 'border-ally bg-ally/25 text-paper' : 'border-paper/50 bg-ground text-paper';
+  const tone = accent ? 'border-ally bg-ally/25' : 'border-paper/50 bg-ground';
 
   return (
     <PadControl
@@ -225,10 +224,9 @@ function FaceKey({
       disabled={disabled}
       pressed={pressed}
       onPress={onPress}
-      className={`${BASE} absolute ${place} flex h-[3.25rem] w-[3.25rem] flex-col items-center justify-center rounded-full border-2 ${tone} enabled:active:bg-paper enabled:active:text-field data-[pressed=true]:bg-paper data-[pressed=true]:text-field`}
+      className={`${BASE} ${PRESSED} ${cell} flex h-14 w-14 items-center justify-center rounded-full border-2 ${tone} text-paper`}
     >
-      <span className="text-xl leading-none">{letter}</span>
-      <span className="mt-0.5 text-[9px] leading-none tracking-wider">{caption}</span>
+      <span className="text-[13px] leading-none tracking-wider">{caption}</span>
       <KeyCap button={button} className="-right-1 -top-1" />
     </PadControl>
   );
@@ -237,36 +235,31 @@ function FaceKey({
 function PillKey({
   button,
   name,
-  caption,
   label,
+  strong = false,
   disabled,
   pressed,
   onPress,
 }: {
   button: PadButton;
   name: string;
-  caption: string;
   label: string;
+  strong?: boolean;
   disabled: boolean;
   pressed: boolean;
   onPress: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1">
-      <PadControl
-        label={label}
-        disabled={disabled}
-        pressed={pressed}
-        onPress={onPress}
-        className={`${BASE} h-8 rounded-full border-2 border-paper/50 bg-ground px-5 text-sm tracking-widest text-paper enabled:active:bg-paper enabled:active:text-field data-[pressed=true]:bg-paper data-[pressed=true]:text-field`}
-      >
-        {name}
-        <KeyCap button={button} className="-right-1 -top-2" />
-      </PadControl>
-      <span aria-hidden="true" className="text-[10px] tracking-wider text-paper/60">
-        {caption}
-      </span>
-    </div>
+    <PadControl
+      label={label}
+      disabled={disabled}
+      pressed={pressed}
+      onPress={onPress}
+      className={`${BASE} ${PRESSED} h-9 rounded-full border-2 ${strong ? 'border-paper' : 'border-paper/50'} bg-ground px-5 text-sm tracking-widest text-paper`}
+    >
+      {name}
+      <KeyCap button={button} className="-right-1 -top-2" />
+    </PadControl>
   );
 }
 
@@ -364,7 +357,7 @@ function usePress(action: () => void, repeat: boolean, disabled: boolean) {
     onPointerCancel: stop,
     onLostPointerCapture: stop,
     // A mouse press must not take keyboard focus, or Space / Enter would press THIS button
-    // instead of acting as the A key. Tab still reaches it.
+    // instead of acting as the ACT key. Tab still reaches it.
     onMouseDown: (event: ReactMouseEvent<HTMLButtonElement>): void => event.preventDefault(),
     onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>): void => event.preventDefault(),
     onClick: (event: ReactMouseEvent<HTMLButtonElement>): void => {

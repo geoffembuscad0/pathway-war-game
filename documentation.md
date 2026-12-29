@@ -2,7 +2,7 @@
 
 > Working title. This is an original game *inspired by* the turn-based tactics genre (including N-Gage's *Pathway to Glory*). It uses no assets, names, maps, or code from that game.
 
-**Status:** MVP playable from menu to victory screen. Built: the full rules engine, the input layer, the main menu, a How to Play slideshow with a Pixi parallax backdrop, a loading screen with a preloader, the Pixi game scene with a React HUD, and two CPU opponents (simple and scoring). Still open: the Zustand store (the HUD reads scene snapshots for now), sprite art and audio, balance tuning from playtests, and the post-MVP list below.
+**Status:** MVP playable from menu to victory screen. Built: the full rules engine, the input layer, the main menu, a How to Play slideshow with a Pixi parallax backdrop, a loading screen with a preloader, the Pixi game scene with fog of war, a Zustand game store, a handheld-console layout with on-screen controls (a D-pad and WATCH / NEXT / BACK / ACT in an upside-down T, plus END TURN and VIEW) and a keyboard map for them, and two CPU opponents (simple and scoring). Still open: sprite art and audio, balance tuning from playtests, a dedicated landscape-phone layout, and the post-MVP list below.
 
 ---
 
@@ -17,6 +17,7 @@ A single-player, turn-based tactical skirmish on one hand-authored map. The play
 - Actions: move, shoot, overwatch, end turn
 - Terrain: open, cover, wall
 - Line of sight, hit-chance calculation, seeded RNG
+- Fog of war: a dimmed layer over the tiles your units cannot see, with enemies there hidden
 - CPU opponent (scored-action AI)
 - Win / lose condition: eliminate all enemies
 - Main menu and play screens
@@ -24,7 +25,6 @@ A single-player, turn-based tactical skirmish on one hand-authored map. The play
 ### Out of scope (post-MVP)
 
 - Multiplayer of any kind (the game is single-player only, by design)
-- Fog of war (the engine exposes `canSee()` so it can be enabled later)
 - Undo, save/load, campaign, XP and promotions
 - Grenades, medics, engineers, prone stance, suppression
 - Difficulty levels, audio, additional maps
@@ -39,7 +39,7 @@ A single-player, turn-based tactical skirmish on one hand-authored map. The play
 | Renderer | PixiJS v8 | Board, units, highlights, animations, camera |
 | Input | Plain TypeScript (`src/renderer/input`) | Keyboard, mouse and touch, all turned into `InputIntent` values |
 | Game rules | Plain TypeScript (`src/engine`) | State, rules, pathfinding, CPU. No React or Pixi imports |
-| UI state | React state fed by `GameSnapshot` (Zustand planned) | Bridge between the Pixi scene and the React HUD. Zustand is installed, but `gameStore.ts` is still empty |
+| UI state | Zustand (one store per match screen) | Bridge between the Pixi scene and the React screens and control deck (`store/gameStore.ts`) |
 | Styling | Tailwind CSS 4 | Menu and HUD |
 | Tests | Vitest | Unit tests for the engine and input logic |
 
@@ -70,7 +70,7 @@ Keyboard / mouse / touch / HUD button
    → applyAction(state, action)
    → { state, events[], error? }
    → Game plays the events as animations, then redraws from the new state
-   → GameSnapshot → React HUD re-renders
+   → GameSnapshot → game store → each HUD piece re-renders only if its own slice changed
 ```
 
 The CPU produces `Action[]` through the `Controller` interface, and its actions go through the same `applyAction`. The scene replays them one at a time with short delays so the player can follow.
@@ -81,7 +81,7 @@ The CPU produces `Action[]` through the `Controller` interface, and its actions 
 2. `GameState` is treated as immutable: every change returns a new state.
 3. The renderer only reads state and plays events; it never mutates state.
 4. Pixi is client-only.
-5. The React HUD never touches Pixi or the engine. It reads a plain `GameSnapshot` and sends `InputIntent` values back, the same ones keys and gestures produce.
+5. The React screens and control deck never touch Pixi or the engine. They read the game store and send `InputIntent` values back through its commands, the same ones keys and gestures produce.
 
 ---
 
@@ -99,7 +99,9 @@ src/
 │  ├─ StartLink.tsx            # link to /play that warms the game screen on hover
 │  ├─ PlayClient.tsx           # loading screen -> preloadGame() -> GameCanvas
 │  ├─ LoadingScreen.tsx        # the skirmish map deploys as progress rises
-│  ├─ GameCanvas.tsx           # mounts Game (Pixi) and draws the React HUD
+│  ├─ GameCanvas.tsx           # console layout: mounts Game (Pixi), the info screen and the control deck
+│  ├─ GameHud.tsx              # bottom screen (phase, status, squad) and the game-over dialog
+│  ├─ GameController.tsx       # on-screen D-pad, WATCH / NEXT / BACK / ACT, END TURN and VIEW
 │  ├─ HowToPlayClient.tsx      # slideshow: swipe, arrow keys, dots
 │  └─ ParallaxCanvas.tsx       # mounts the Pixi parallax backdrop
 ├─ content/
@@ -111,7 +113,7 @@ src/
 │  ├─ Rng.ts                   # seeded random numbers
 │  ├─ GameState.ts             # initial state, lookups, immutable updates
 │  ├─ maps/skirmish01.ts
-│  ├─ Visibility.ts            # line of sight, canSee
+│  ├─ Visibility.ts            # line of sight, canSee, fog of war (visibleTilesOf)
 │  ├─ Combat.ts                # hit chance, shooting
 │  ├─ Pathfinding.ts           # reachable tiles, routes, path validation
 │  ├─ TurnManager.ts           # applyAction, phases, overwatch reactions, win check
@@ -125,13 +127,14 @@ src/
 │  ├─ ParallaxBackdrop.tsx     # Pixi parallax layers for the How to Play page
 │  └─ input/
 │     ├─ InputIntent.ts        # shared vocabulary of input intents
-│     ├─ KeyBindings.ts        # which key does what
+│     ├─ KeyBindings.ts        # PAD_BINDINGS: the one table of console buttons and their keys
 │     ├─ KeyboardInput.ts      # keyboard DOM listener
 │     ├─ GestureRecognizer.ts  # pure mouse and multi-touch gesture logic
 │     ├─ PointerInput.ts       # pointer DOM listener
 │     └─ InputManager.ts       # single entry point, lock support
 └─ store/
-   └─ gameStore.ts             # empty placeholder for the Zustand store
+   ├─ gameStore.ts             # per-match store: snapshot, commands, selectors (no React)
+   └─ GameStoreProvider.tsx    # context provider and hooks
 public/
 └─ assets/{sprites,tiles,audio}   # (planned, no art yet)
 ```
@@ -211,7 +214,18 @@ Distance is Chebyshev distance (`max(|dx|, |dy|)`). Every shot rolls the dice ex
 
 ### Line of sight
 
-A Bresenham line is traced between tile centres. A `wall` tile on the line blocks sight; the two end tiles never block, and units never block. The line is always traced from the same end, so visibility is symmetric (if A sees B, B sees A).
+A Bresenham line is traced between tile centres. A `wall` tile on the line blocks sight; the two end tiles never block, and units never block. The line is always traced from the same end, so line of sight is symmetric: walls hide A from B exactly as they hide B from A. Sight range belongs to each unit, so a Sniper (12 tiles) can see a Rifleman (8) that cannot see it back.
+
+### Fog of war
+
+`visibleTilesOf(state, side)` returns every tile that at least one living unit of `side` can see: inside its sight range and not behind a wall. A unit always sees its own tile. It is the same `canSee` rule that decides who may shoot, so a tile is fogged for you exactly when none of your units could target something standing on it. `unitsHiddenFrom(state, side)` lists the enemy units standing in the fog.
+
+The engine does not hide anything by itself: the rules, the CPU and `applyAction` always see the whole board. Fog is a view concern, applied by `Game.ts`:
+
+- A translucent dark layer (`FOG_ALPHA`, 0.55) covers every tile you cannot see, so the terrain stays readable and is never black.
+- Enemy units in the fog are not drawn, and nothing the player can read gives them away. Hover text, previews and highlights treat a hidden enemy as not there, and move highlights are computed on a copy of the state without the hidden enemies. Walking into one fails with "Something is in the way".
+- Enemy moves and fights that happen entirely in the fog are not animated, so the CPU phase is faster.
+- Vision is recomputed after every action. `new Game({ fog: false })` turns the whole thing off.
 
 ### Victory
 
@@ -244,6 +258,8 @@ updateUnit / removeUnit / setRngSeed          // each returns a new state
 hasLineOfSight(tiles, from: Pos, to: Pos): boolean
 canSee(state, from: Pos, to: Pos, sightRange: number): boolean
 visibleEnemiesOf(state, viewer: Unit): Unit[]
+visibleTilesOf(state, side: Side): Set<string>   // fog of war: every tile a side can see
+unitsHiddenFrom(state, side: Side): Set<string>   // ids of the enemies in the fog
 
 // Combat.ts
 hitChance(state, attacker: Unit, target: Unit, reaction?: boolean): number
@@ -304,7 +320,8 @@ For each unit in id order: shoot the weakest visible enemy while it can, otherwi
 | Move | Tiles closer to the nearest enemy (walking distance around walls). Cover gained or lost. Danger removed (expected damage enemies could do on the new tile, compared with now, scaled up for a hurt unit). Penalty for walking into enemy overwatch along the path. Bonus for "I could shoot from there", only if the unit keeps the AP for a shot |
 | Overwatch | Fallback when there is no shot and an enemy is within sight range + 4 tiles. Slightly higher when the unit already stands on cover |
 
-- The CPU only targets units it can see (`canSee`), even with fog of war off.
+- The CPU only targets units it can see (`canSee`), whether fog of war is on or not.
+- Fog of war is for the player only. When the CPU decides where to walk it still knows where your squad is, so it never wanders blindly.
 - Walking distance comes from a flood fill (`enemyDistanceField`). Straight-line distance made units behind a wall treat going around as a step backwards and caused standoffs.
 - From turn 6 the advance weight grows each turn, so two careful sides cannot wait forever.
 - Every weight lives in `CPU_AI` in `Balance.ts`. Override a few with `new CpuController({ variety: 0 })`.
@@ -338,52 +355,100 @@ Nine slides: goal, squad, action points, terrain, hit chance, overwatch, line of
 
 `preloadGame()` runs weighted steps (fonts, graphics, the game screen code, building the initial state) and reports progress. The loading screen shows the real skirmish map filling in from the left, with a progress bar and the current step. It stays up for at least 0.7 seconds so a fast load does not flash, and a failed load shows a retry button.
 
-### HUD (React, over the Pixi canvas)
+### Console layout
 
-- Top bar: Menu link, turn and phase indicator, unit counts (You / CPU), zoom out, zoom in and Reset view
-- A message line that shows the hit-chance or move preview when there is one, with an info line below it for the tile or unit under the cursor, finger or long-press
-- Squad buttons 1 to 4 with role, HP, AP and an overwatch marker; a downed unit shows as Down
-- Buttons: Cancel (Esc), Overwatch (O), End turn (T)
-- Win / lose dialog (Victory or Defeat) with Play again and Back to menu
+The match screen is laid out like a handheld console (`GameCanvas.tsx`):
 
-Buttons are disabled when the player cannot act (enemy phase, animations, game over). The HUD reads a `GameSnapshot` from `Game` and sends `InputIntent` values back.
+```
+Portrait phone                      Wide screen or landscape tablet
++------------------+                +---------------------+-----------+
+|   TOP SCREEN     |                |                     | info      |
+|   (Pixi board)   |                |    TOP SCREEN       | screen    |
++------------------+                |    (Pixi board)     +-----------+
+|   BOTTOM SCREEN  |                |                     | controls  |
+|   (info, squad)  |                |                     | (key caps |
++------------------+                |                     |  shown)   |
+|  VIEW  END TURN  |                +---------------------+-----------+
+|  D-pad    WATCH  |
+|     NEXT BACK ACT|
++------------------+
+```
+
+- The board keeps a 4:3 screen at the top (capped at 48% of the screen height), so it matches the 16 x 12 map. The bottom half scrolls if a short phone cannot fit it all.
+- At landscape widths of 640 px and up the layout switches to the side panel on the right.
+- The canvas is the board's own screen, so nothing is drawn over it. Pixi fits the board into it with a small margin (`INSETS` in `Game.ts`).
+- The bottom half appears once the scene has sent its first snapshot.
+
+### Bottom screen (info)
+
+`GameHud.tsx`. A header with the Menu link, the turn and phase, the unit counts (You / CPU) and zoom buttons. Below it, the status line (the preview of the highlighted action when there is one, otherwise the instruction or error) with an info line for the tile or unit under the cursor, then four squad buttons with role, HP, AP and an overwatch marker. A downed unit shows as Down. Also here: the Victory / Defeat dialog with Play again and Back to menu.
+
+Every piece reads only the store value it shows, so moving the cursor re-renders the status lines but not the squad buttons, and a unit taking damage does not re-render the header.
+
+### Control deck
+
+`GameController.tsx`. A D-pad on the left and four round action buttons on the right, laid out like the keys that press them: `I` on top and `J` `K` `L` in a row under it, an upside-down T, the same shape as `W` `A` `S` `D`.
+
+```
+VIEW                    END TURN
+
+  D-pad                  WATCH (I)
+  (W A S D)     NEXT (J)  BACK (K)  ACT (L)
+```
+
+Each action button is named for what it does (WATCH, NEXT, BACK, ACT), not a letter, so nobody has to learn a code. END TURN and VIEW are slim buttons at the top of the deck, out of the way of the thumbs and away from the buttons used every move, which also makes ending a turn by accident harder. There is no row of buttons at the bottom.
+
+- **Fires on press**, not release, so taps feel instant. The D-pad repeats while held (after 320 ms, then every 110 ms). The action buttons never repeat, so End Turn cannot be fired twice by accident.
+- **Keyboard and screen readers** activate a button through a click with no pointer; that path fires once and never double fires with a touch.
+- A mouse press does not take keyboard focus, so Space and Enter keep acting as the ACT key.
+- **On a computer** (precise pointer) each button shows its key and lights up while that key is held. On a phone the key caps are hidden by CSS.
+- Buttons are disabled when the player cannot act. VIEW (reset view) always works. WATCH is disabled when the selected unit cannot watch.
 
 ### Board (Pixi)
 
 - Tile grid with distinct visuals for open, cover and wall
+- Fog of war: a translucent dark layer between the terrain and the units covers every tile your squad cannot see. Enemies standing in it are not drawn. The hover info says "(out of sight)"
 - Units as circles (riflemen) and diamonds (snipers) in side colours, with an HP bar, AP pips on your own units, and a ring when on overwatch
-- Highlights: reachable tiles (blue), shootable targets (red), the selected unit, the planned move path with its AP cost, and the hover, touch or keyboard cursor
-- A hit-chance label above a targeted enemy, with the breakdown (accuracy, range, cover) in the message line
+- Highlights: reachable tiles (blue), shootable targets (red), the selected unit, the planned move path with its AP cost, and the hover, touch or cursor outline
+- A hit-chance label above a targeted enemy, with the breakdown (accuracy, range, cover) in the status line
 - Event animations: units walk tile by tile, shot tracer and muzzle flash, floating `-3` or `MISS`, a hit pulse, death fade, and a phase banner ("Turn 2 · Enemy phase"). With reduced motion these jump to their end
-- Camera: fits the whole board between the HUD bars, pans, zooms around the pointer or fingers, and cannot be dragged far off screen. It refits on resize until the player moves it
+- Camera: fits the whole board into its screen, pans, zooms around the pointer or fingers, and cannot be dragged far off screen. It refits on resize until the player moves it. When zoomed in, it follows the cursor so the cursor never leaves the screen
 
 MVP visuals use simple shapes (`Graphics`) in place of sprite art.
 
 ### Controls
 
-All devices produce the same `InputIntent` values, so game code never cares which device is used, and HUD buttons use the same path.
+All devices produce the same `InputIntent` values, so game code never cares which device is used. The console buttons, the keys and the gestures all travel the same path. The keyboard map is one table, `PAD_BINDINGS` in `KeyBindings.ts`; the keyboard, the on-screen deck and its key-press highlight all read it.
+
+| Button | Key | Intent | Does |
+|---|---|---|---|
+| D-pad | `W` `A` `S` `D`, arrow keys | `moveCursor` | Moves the tile cursor. The first press only shows it, on the selected unit or your first unit |
+| ACT (`L`) | `L`, `Enter`, `NumpadEnter`, `Space` | `confirm` | Acts at the cursor: select a unit, move, or shoot. It acts at once, with no preview step |
+| BACK (`K`) | `K`, `Esc` | `cancel` | Clears a pending preview, then the inspect text, then the selection |
+| WATCH (`I`) | `I`, `O` | `overwatch` | Overwatch for the selected unit |
+| NEXT (`J`) | `J`, `E` | `cycleUnit` | Next unit that can still act (`Q` is previous) |
+| END TURN | `T` | `endTurn` | End your turn |
+| VIEW | `R`, `0` | `resetCamera` | Reset the camera |
 
 | Action | Keyboard | Mouse | Touch |
 |---|---|---|---|
-| Select a unit | `1`-`4`, or `Q` / `E` | Click the unit | Tap the unit |
-| Move or shoot | Arrow keys to aim, `Enter` or `Space` to confirm | Click the tile or enemy | Tap to preview, tap the same spot again to confirm |
-| Cancel / deselect | `Esc` | Right-click | Two-finger tap |
-| Overwatch | `O` | HUD button | HUD button |
-| End turn | `T` | HUD button | HUD button |
-| Pan camera | `W` `A` `S` `D` | Drag | One- or two-finger drag |
+| Select a unit | `1`-`4`, `Q` / `E` | Click the unit or its squad button | Tap the unit or its squad button |
+| Move or shoot | Cursor, then A | Click the tile or enemy | Tap to preview, tap again to confirm |
+| Cancel | `K`, `Esc` | Right-click | Two-finger tap |
+| Pan camera | (follows the cursor) | Drag | One- or two-finger drag |
 | Zoom | `+` / `-` | Wheel or trackpad pinch | Pinch |
-| Reset camera | `0` | HUD button | HUD button |
-| Inspect unit or tile | Shown at the cursor | Hover | Long-press |
+| Inspect unit or tile | Move the cursor onto it | Hover | Long-press |
 
 Design rules:
 
 - **Everything is reachable on every device.**
-- **Touch previews before it commits**, which prevents accidental moves and shots.
+- **Touch previews before it commits** for taps on the board. With the D-pad the cursor is the preview: the status line shows the path or the hit chance, and A confirms.
 - **Keys use physical positions** (`event.code`), so WASD works on AZERTY and other layouts.
-- **Browser and OS shortcuts are never hijacked**, keys are ignored while typing in a form field, and `Tab` stays free.
+- **Browser and OS shortcuts are never hijacked** (Ctrl, Cmd and Alt combinations are ignored), keys are ignored while typing in a form field, and `Tab` stays free.
+- **Held keys repeat only for the cursor and zoom.** One-shot commands, especially End Turn, never repeat.
 - **Input locks during the CPU turn.** Panning, zooming, hovering, inspecting and camera reset still work.
 - **Touch gestures are tuned in one place** (`GESTURE` in `GestureRecognizer.ts`).
-- **The canvas disables the browser's own touch handling** (`touch-action: none`).
+- **The canvas disables the browser's own touch handling** (`touch-action: none`), and so do the on-screen buttons.
 
 ---
 
@@ -399,31 +464,36 @@ Design rules:
 - [x] `/how-to-play` slideshow with the Pixi parallax backdrop
 - [x] Loading screen and preloader (`PlayClient.tsx`, `LoadingScreen.tsx`, `preload.ts`)
 - [x] `GameCanvas.tsx` and `Game.ts`: grid, units, highlights, camera, input handling, animations
-- [x] HUD (React, reading `GameSnapshot`)
+- [x] Info screen and game-over dialog (React, reading the game store)
+- [x] `gameStore.ts` (Zustand): per-match store, commands, selectors, structural sharing
+- [x] Console layout and control deck (D-pad, WATCH / NEXT / BACK / ACT in an upside-down T, END TURN, VIEW) and the W A S D / I J K L key map
+- [x] Fog of war: `visibleTilesOf` / `unitsHiddenFrom` in the engine, a dimmed fog layer and hidden enemies in `Game.ts`
 - [x] `CpuController.ts`: simple version first, then the scoring AI
-- [ ] `gameStore.ts` (Zustand): optional bridge; the HUD works without it today
 
 ---
 
 ## 12. Testing
 
-Vitest unit tests run without a browser: 9 test files, 151 tests (`npm run test:run`).
+Vitest unit tests run without a browser: 10 test files, 186 tests (`npm run test:run`). The CPU tests play full matches, so they have an explicit 60 second timeout.
 
 **Written:**
 
-- `GameState` and RNG, `Grid`, `Visibility`, `Combat`, `Pathfinding`
+- `GameState` and RNG, `Grid`, `Visibility` (line of sight, sight range, and the fog-of-war functions `visibleTilesOf` and `unitsHiddenFrom`), `Combat`, `Pathfinding`
 - `TurnManager`: turn ownership, move, overwatch firing mid-path, AP reset and phase switching, win detection
-- `GestureRecognizer` and `KeyBindings`
+- `GestureRecognizer` and `KeyBindings` (the console key map: every button, no key bound twice, the on-screen label really presses its button)
+- `gameStore`: commands reach the attached scene, detach and remount, structural sharing of the squad, selector defaults
 - Both CPU controllers: never return an illegal action, always end their turn, do not modify the state they are given, plan the same turn for the same position, finish most matches against themselves, and the scoring CPU beats the simple one
 
-**Not unit-tested (browser-only, checked by playing):** `Game.ts`, the HUD, `PlayClient`, the preloader and the parallax backdrop. A manual pass should cover:
+**Not unit-tested (browser-only, checked by playing):** `Game.ts`, the React screens and control deck, `PlayClient`, the preloader and the parallax backdrop. A manual pass should cover:
 
 - A full match from menu to Victory or Defeat, then Play again
 - Touch: tap to preview, tap again to confirm, pinch, two-finger cancel, long-press inspect
 - Keyboard only, including Tab order around the HUD
 - Reduced motion on and off
 - React Strict Mode in dev: no duplicate canvases and no console errors on mount and unmount
-- Resize and rotate, and a phone-sized screen (see Known gaps)
+- Resize and rotate, and a phone-sized portrait screen: the bottom half should scroll rather than push the controls off screen
+- Control deck: tap and hold the D-pad (repeat), press the four action buttons, and on a computer check each key lights up its button
+- Fog of war: the dimmed tiles follow your units, an enemy behind a wall is not drawn, and it appears when you walk into sight of it
 
 **To add:** a `Game.ts` smoke test in a browser environment if it ever becomes worth the setup.
 
@@ -440,8 +510,10 @@ Vitest unit tests run without a browser: 9 test files, 151 tests (`npm run test:
 
 ### Known gaps and next steps
 
-- `gameStore.ts` is empty and `zustand` is installed but unused. Build the store, or remove the dependency.
-- `INSETS` at the top of `Game.ts` assumes a HUD about 56 px tall at the top and 176 px at the bottom. If the HUD wraps taller on narrow phones it can cover the bottom of the board.
+- Fog of war is a view layer only. A move does not stop when an enemy comes into view part-way along the path (it plays out in full), and the `CPU 4` unit count still shows how many enemies are left.
+- The CPU ignores the fog when deciding where to walk. Giving it the same limited view (and a search behaviour for when it has lost you) would be the fair next step.
+- Phones held in landscape use the side-panel layout, which scrolls. A dedicated layout (D-pad left of the screen, buttons right) would suit them better.
+- The first D-pad press only shows the cursor, by design. If players expect it to move at once, change `cursorStart()` handling in `Game.ts`.
 - `ParallaxBackdrop.tsx` contains no JSX and could be renamed to `.ts`.
 - No sprite art or audio yet. Add URLs to `GAME_ASSETS` in `renderer/preload.ts` when they exist.
 - Balance numbers (`UNIT_STATS`, `HIT_CHANCE`, `CPU_AI`) are starting points for playtesting.
