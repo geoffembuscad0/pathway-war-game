@@ -13,6 +13,8 @@
  *   - STRUCTURAL SHARING. The Game sends a fresh snapshot on every change. The
  *     store keeps the old `squad` array and unit objects when nothing about them
  *     changed, so the squad buttons stay still while the cursor moves.
+ *   - SETTINGS. The player's settings (fog of war) live here too. Changing one
+ *     saves it and tells the running scene, so it takes effect at once.
  *   - ONE PLACE FOR COMMANDS. `moveCursor`, `confirm`, `endTurn`, `zoomIn` and
  *     friends all turn into the same InputIntents that keys and gestures produce,
  *     which is how the on-screen console buttons drive the game.
@@ -30,11 +32,15 @@ import type { StoreApi } from 'zustand/vanilla';
 import type { GameSnapshot, UnitInfo } from '../renderer/Game';
 import type { InputIntent } from '../renderer/input/InputIntent';
 import { KEY_ZOOM_FACTOR } from '../renderer/input/KeyBindings';
+import { DEFAULT_SETTINGS } from './settings';
+import type { GameSettings } from './settings';
 
 /** What the store needs from the running scene. `Game` satisfies it. */
 export interface GameBridge {
   dispatch(intent: InputIntent): void;
   restart(): void;
+  /** Turns fog of war on or off in the running scene. */
+  setFog(enabled: boolean): void;
 }
 
 export interface GameStoreState {
@@ -42,6 +48,8 @@ export interface GameStoreState {
   snapshot: GameSnapshot | null;
   /** The running scene, or null when none is attached. */
   bridge: GameBridge | null;
+  /** The player's settings. They outlive the match: see settings.ts. */
+  settings: GameSettings;
 
   // --- Plumbing: called by GameCanvas, not by the HUD ----------------------
   setSnapshot: (snapshot: GameSnapshot) => void;
@@ -69,11 +77,22 @@ export interface GameStoreState {
   resetCamera: () => void;
   /** Starts a new match. Only works when nothing is animating. */
   restart: () => void;
+  /** Turns fog of war on or off, live, and remembers the choice. */
+  setFog: (enabled: boolean) => void;
+}
+
+export interface GameStoreOptions {
+  /** The settings to start with. Defaults to DEFAULT_SETTINGS. */
+  settings?: GameSettings;
+  /** Called with the new settings after every change, to save them. */
+  persist?: (settings: GameSettings) => void;
 }
 
 export type GameStore = StoreApi<GameStoreState>;
 
-export function createGameStore(): GameStore {
+export function createGameStore(options: GameStoreOptions = {}): GameStore {
+  const { settings = DEFAULT_SETTINGS, persist } = options;
+
   return createStore<GameStoreState>()((set, get) => {
     const send = (intent: InputIntent): void => {
       get().bridge?.dispatch(intent);
@@ -82,9 +101,13 @@ export function createGameStore(): GameStore {
     return {
       snapshot: null,
       bridge: null,
+      settings: { ...settings },
 
       setSnapshot: (next) => set((state) => ({ snapshot: shareUnchanged(state.snapshot, next) })),
-      attach: (bridge) => set({ bridge }),
+      attach: (bridge) => {
+        set({ bridge });
+        bridge.setFog(get().settings.fog); // a scene attached late still starts with the player's choice
+      },
       detach: () => set({ bridge: null, snapshot: null }),
 
       send,
@@ -100,6 +123,15 @@ export function createGameStore(): GameStore {
       resetCamera: () => send({ type: 'resetCamera' }),
       restart: () => {
         get().bridge?.restart();
+      },
+      setFog: (enabled) => {
+        const current = get().settings;
+        if (current.fog === enabled) return;
+
+        const next = { ...current, fog: enabled };
+        set({ settings: next });
+        persist?.(next);
+        get().bridge?.setFog(enabled);
       },
     };
   });
@@ -164,3 +196,4 @@ export const selectSquad: GameSelector<(UnitInfo | null)[]> = (s) => s.snapshot?
 /** The line players read first: a preview of the highlighted action, else the instruction or error. */
 export const selectStatusLine: GameSelector<string> = (s) => s.snapshot?.preview ?? s.snapshot?.message ?? '';
 export const selectInfo: GameSelector<string | null> = (s) => s.snapshot?.info ?? null;
+export const selectFog: GameSelector<boolean> = (s) => s.settings.fog;
