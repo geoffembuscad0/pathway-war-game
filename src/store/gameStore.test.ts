@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { GameSnapshot, UnitInfo } from '../renderer/Game';
 import type { InputIntent } from '../renderer/input/InputIntent';
 import { KEY_ZOOM_FACTOR } from '../renderer/input/KeyBindings';
+import { DEFAULT_SETTINGS } from './settings';
 import {
   createGameStore,
   selectCanAct,
   selectCanOverwatch,
   selectCpuLeft,
+  selectFog,
   selectHasSnapshot,
   selectInfo,
   selectIsYourPhase,
@@ -43,7 +45,11 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
 }
 
 function fakeBridge() {
-  return { dispatch: vi.fn<(intent: InputIntent) => void>(), restart: vi.fn<() => void>() };
+  return {
+    dispatch: vi.fn<(intent: InputIntent) => void>(),
+    restart: vi.fn<() => void>(),
+    setFog: vi.fn<(enabled: boolean) => void>(),
+  };
 }
 
 describe('a new store', () => {
@@ -252,5 +258,82 @@ describe('commands and the bridge', () => {
 
     expect(first.dispatch).not.toHaveBeenCalled();
     expect(second.dispatch).toHaveBeenCalledWith({ type: 'endTurn' });
+  });
+});
+
+describe('settings', () => {
+  it('starts with the default settings, or the ones it is given', () => {
+    expect(createGameStore().getState().settings).toEqual(DEFAULT_SETTINGS);
+    expect(selectFog(createGameStore().getState())).toBe(true);
+    expect(selectFog(createGameStore({ settings: { fog: false } }).getState())).toBe(false);
+  });
+
+  it('does not share the defaults object with the store', () => {
+    const store = createGameStore();
+    store.getState().setFog(false);
+    expect(DEFAULT_SETTINGS.fog).toBe(true);
+    expect(selectFog(createGameStore().getState())).toBe(true);
+  });
+
+  it('setFog changes the setting, saves it, and tells the running scene', () => {
+    const persist = vi.fn();
+    const store = createGameStore({ persist });
+    const bridge = fakeBridge();
+    store.getState().attach(bridge);
+    bridge.setFog.mockClear(); // attach itself syncs the scene once
+
+    store.getState().setFog(false);
+
+    expect(selectFog(store.getState())).toBe(false);
+    expect(persist).toHaveBeenCalledWith({ fog: false });
+    expect(bridge.setFog).toHaveBeenCalledWith(false);
+
+    store.getState().setFog(true);
+    expect(selectFog(store.getState())).toBe(true);
+    expect(persist).toHaveBeenLastCalledWith({ fog: true });
+    expect(bridge.setFog).toHaveBeenLastCalledWith(true);
+  });
+
+  it('does nothing when the setting already has that value', () => {
+    const persist = vi.fn();
+    const store = createGameStore({ persist });
+    const bridge = fakeBridge();
+    store.getState().attach(bridge);
+    bridge.setFog.mockClear();
+
+    store.getState().setFog(true); // already on
+
+    expect(persist).not.toHaveBeenCalled();
+    expect(bridge.setFog).not.toHaveBeenCalled();
+  });
+
+  it('still saves the choice when no scene is attached', () => {
+    const persist = vi.fn();
+    const store = createGameStore({ persist });
+
+    expect(() => store.getState().setFog(false)).not.toThrow();
+    expect(persist).toHaveBeenCalledWith({ fog: false });
+  });
+
+  it('gives a scene that attaches later the current setting', () => {
+    const store = createGameStore({ settings: { fog: false } });
+    const bridge = fakeBridge();
+
+    store.getState().attach(bridge);
+
+    expect(bridge.setFog).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps the settings when the scene goes away, so the next match uses them', () => {
+    const store = createGameStore();
+    store.getState().attach(fakeBridge());
+    store.getState().setFog(false);
+
+    store.getState().detach();
+    const next = fakeBridge();
+    store.getState().attach(next);
+
+    expect(selectFog(store.getState())).toBe(false);
+    expect(next.setFog).toHaveBeenCalledWith(false);
   });
 });

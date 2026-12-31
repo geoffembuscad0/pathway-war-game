@@ -26,6 +26,9 @@ export class KeyboardInput {
     // Never steal keys while the player is typing in a form field.
     if (isTextEntry(event.target)) return;
 
+    // A dialog (Settings) owns the keyboard while it is open: Esc must close it, not cancel a unit.
+    if (isInsideDialog(event.target)) return;
+
     const intent = mapKeyToIntent(event.code);
     if (!intent) return;
 
@@ -47,6 +50,10 @@ export class KeyboardInput {
 function isTextEntry(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+}
+
+function isInsideDialog(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('dialog') !== null;
 }
 
 function isInteractiveControl(target: EventTarget | null): boolean {
