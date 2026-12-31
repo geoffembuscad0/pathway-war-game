@@ -2,7 +2,7 @@
 
 > Working title. This is an original game *inspired by* the turn-based tactics genre (including N-Gage's *Pathway to Glory*). It uses no assets, names, maps, or code from that game.
 
-**Status:** MVP playable from menu to victory screen. Built: the full rules engine, the input layer, the main menu, a How to Play slideshow with a Pixi parallax backdrop, a loading screen with a preloader, the Pixi game scene with fog of war, a Zustand game store, a handheld-console layout with on-screen controls (a D-pad and WATCH / NEXT / BACK / ACT in an upside-down T, plus END TURN and VIEW) and a keyboard map for them, and two CPU opponents (simple and scoring). Still open: sprite art and audio, balance tuning from playtests, a dedicated landscape-phone layout, and the post-MVP list below.
+**Status:** MVP playable from menu to victory screen. Built: the full rules engine, the input layer, the main menu, a How to Play slideshow with a Pixi parallax backdrop, a loading screen with a preloader, the Pixi game scene with fog of war (switchable in a Settings dialog and remembered between visits), a Zustand game store, a handheld-console layout with on-screen controls (a D-pad and WATCH / NEXT / BACK / ACT in an upside-down T, plus END TURN and VIEW) and a keyboard map for them, and two CPU opponents (simple and scoring). Still open: sprite art and audio, balance tuning from playtests, a dedicated landscape-phone layout, and the post-MVP list below.
 
 ---
 
@@ -18,6 +18,7 @@ A single-player, turn-based tactical skirmish on one hand-authored map. The play
 - Terrain: open, cover, wall
 - Line of sight, hit-chance calculation, seeded RNG
 - Fog of war: a dimmed layer over the tiles your units cannot see, with enemies there hidden
+- Settings dialog: fog of war on / off, remembered in the browser
 - CPU opponent (scored-action AI)
 - Win / lose condition: eliminate all enemies
 - Main menu and play screens
@@ -101,6 +102,7 @@ src/
 │  ├─ LoadingScreen.tsx        # the skirmish map deploys as progress rises
 │  ├─ GameCanvas.tsx           # console layout: mounts Game (Pixi), the info screen and the control deck
 │  ├─ GameHud.tsx              # bottom screen (phase, status, squad) and the game-over dialog
+│  ├─ SettingsDialog.tsx       # Settings button and its modal dialog (fog of war switch)
 │  ├─ GameController.tsx       # on-screen D-pad, WATCH / NEXT / BACK / ACT, END TURN and VIEW
 │  ├─ HowToPlayClient.tsx      # slideshow: swipe, arrow keys, dots
 │  └─ ParallaxCanvas.tsx       # mounts the Pixi parallax backdrop
@@ -134,7 +136,8 @@ src/
 │     └─ InputManager.ts       # single entry point, lock support
 └─ store/
    ├─ gameStore.ts             # per-match store: snapshot, commands, selectors (no React)
-   └─ GameStoreProvider.tsx    # context provider and hooks
+   ├─ GameStoreProvider.tsx    # context provider and hooks; loads and saves the settings
+   └─ settings.ts              # persisted player settings (pure, storage passed in)
 public/
 └─ assets/{sprites,tiles,audio}   # (planned, no art yet)
 ```
@@ -225,7 +228,7 @@ The engine does not hide anything by itself: the rules, the CPU and `applyAction
 - A translucent dark layer (`FOG_ALPHA`, 0.55) covers every tile you cannot see, so the terrain stays readable and is never black.
 - Enemy units in the fog are not drawn, and nothing the player can read gives them away. Hover text, previews and highlights treat a hidden enemy as not there, and move highlights are computed on a copy of the state without the hidden enemies. Walking into one fails with "Something is in the way".
 - Enemy moves and fights that happen entirely in the fog are not animated, so the CPU phase is faster.
-- Vision is recomputed after every action. `new Game({ fog: false })` turns the whole thing off.
+- Vision is recomputed after every action. `new Game({ fog: false })` turns the whole thing off, and `game.setFog(on)` switches it live (the Settings dialog uses it). Switching it off brings back any enemies it was hiding.
 
 ### Victory
 
@@ -381,9 +384,29 @@ Portrait phone                      Wide screen or landscape tablet
 
 ### Bottom screen (info)
 
-`GameHud.tsx`. A header with the Menu link, the turn and phase, the unit counts (You / CPU) and zoom buttons. Below it, the status line (the preview of the highlighted action when there is one, otherwise the instruction or error) with an info line for the tile or unit under the cursor, then four squad buttons with role, HP, AP and an overwatch marker. A downed unit shows as Down. Also here: the Victory / Defeat dialog with Play again and Back to menu.
+`GameHud.tsx`. A header with the Menu link, the turn and phase, the unit counts (You / CPU), the Settings button and zoom buttons. Below it, the status line (the preview of the highlighted action when there is one, otherwise the instruction or error) with an info line for the tile or unit under the cursor, then four squad buttons with role, HP, AP and an overwatch marker. A downed unit shows as Down. Also here: the Victory / Defeat dialog with Play again and Back to menu.
 
 Every piece reads only the store value it shows, so moving the cursor re-renders the status lines but not the squad buttons, and a unit taking damage does not re-render the header.
+
+### Settings
+
+`SettingsDialog.tsx` is a Settings button (sliders icon) in the info panel header and the dialog it opens. It uses the browser's own `<dialog>` with `showModal()`, which gives a focus trap, Esc to close, an inert page behind it and focus returned to the button, with no code of ours. `KeyboardInput` ignores keys pressed inside a dialog, so Esc closes it instead of cancelling a unit.
+
+| Setting | Default | Effect |
+|---|---|---|
+| Fog of war | On | `GameSettings.fog` in `store/settings.ts`. A role="switch" button in the dialog |
+
+How a change travels:
+
+```
+switch → store.setFog(on) → saves to localStorage (settings.ts)
+                          → bridge.setFog(on) → Game.setFog(on) → vision and highlights redraw at once
+```
+
+- The settings live in the game store, which starts from `loadSettings()` and saves with `saveSettings()` (wired in `GameStoreProvider`). A new match, or a reload, starts from what was saved.
+- Reading is forgiving: a missing, corrupted or hand-edited value falls back to the default for that setting. Saving is best effort, so a browser that blocks storage still gets the setting for the current visit.
+- A scene that attaches to the store is given the current setting straight away.
+- To add a setting: add it to `GameSettings` and `DEFAULT_SETTINGS`, read it in `parseSettings`, give it a command in `gameStore.ts`, and add a row to the dialog.
 
 ### Control deck
 
@@ -474,14 +497,15 @@ Design rules:
 
 ## 12. Testing
 
-Vitest unit tests run without a browser: 10 test files, 186 tests (`npm run test:run`). The CPU tests play full matches, so they have an explicit 60 second timeout.
+Vitest unit tests run without a browser: 11 test files, 204 tests (`npm run test:run`). The CPU tests play full matches, so they have an explicit 60 second timeout.
 
 **Written:**
 
 - `GameState` and RNG, `Grid`, `Visibility` (line of sight, sight range, and the fog-of-war functions `visibleTilesOf` and `unitsHiddenFrom`), `Combat`, `Pathfinding`
 - `TurnManager`: turn ownership, move, overwatch firing mid-path, AP reset and phase switching, win detection
 - `GestureRecognizer` and `KeyBindings` (the console key map: every button, no key bound twice, the on-screen label really presses its button)
-- `gameStore`: commands reach the attached scene, detach and remount, structural sharing of the squad, selector defaults
+- `gameStore`: commands reach the attached scene, detach and remount, structural sharing of the squad, selector defaults, and the settings (change, save, tell the scene, keep across matches)
+- `settings`: parsing, defaults, round trip, and storage that is missing, corrupted or refuses to save
 - Both CPU controllers: never return an illegal action, always end their turn, do not modify the state they are given, plan the same turn for the same position, finish most matches against themselves, and the scoring CPU beats the simple one
 
 **Not unit-tested (browser-only, checked by playing):** `Game.ts`, the React screens and control deck, `PlayClient`, the preloader and the parallax backdrop. A manual pass should cover:
@@ -494,6 +518,7 @@ Vitest unit tests run without a browser: 10 test files, 186 tests (`npm run test
 - Resize and rotate, and a phone-sized portrait screen: the bottom half should scroll rather than push the controls off screen
 - Control deck: tap and hold the D-pad (repeat), press the four action buttons, and on a computer check each key lights up its button
 - Fog of war: the dimmed tiles follow your units, an enemy behind a wall is not drawn, and it appears when you walk into sight of it
+- Settings: switch fog of war off in the middle of a match (hidden enemies appear, the dim layer goes), switch it back on, reload the page and check the choice was remembered, and check Esc closes the dialog without deselecting a unit
 
 **To add:** a `Game.ts` smoke test in a browser environment if it ever becomes worth the setup.
 
@@ -510,6 +535,7 @@ Vitest unit tests run without a browser: 10 test files, 186 tests (`npm run test
 
 ### Known gaps and next steps
 
+- Fog of war can be switched at any time, including mid-match. That suits a single-player game, but a ranked or competitive mode would need to lock it for the whole match.
 - Fog of war is a view layer only. A move does not stop when an enemy comes into view part-way along the path (it plays out in full), and the `CPU 4` unit count still shows how many enemies are left.
 - The CPU ignores the fog when deciding where to walk. Giving it the same limited view (and a search behaviour for when it has lost you) would be the fair next step.
 - Phones held in landscape use the side-panel layout, which scrolls. A dedicated layout (D-pad left of the screen, buttons right) would suit them better.

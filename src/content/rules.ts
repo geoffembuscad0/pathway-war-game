@@ -159,7 +159,10 @@ export function buildSlides(): Slide[] {
           label: 'Two-way sight',
           value: `Walls hide both of you. Only range differs: a Sniper sees ${sniper.sightRange} tiles, a Rifleman ${rifleman.sightRange}`,
         },
-        { label: 'Fog of war', value: 'Tiles none of your units can see are dimmed, and enemies standing there are hidden' },
+        {
+          label: 'Fog of war',
+          value: 'Tiles none of your units can see are dimmed, and enemies standing there are hidden. You can switch it off in Settings',
+        },
       ],
       note: 'A Sniper can spot your Riflemen from beyond their own sight range, so scout before you advance. The CPU follows the same rule and only shoots at units it can see.',
     },

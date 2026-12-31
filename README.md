@@ -80,6 +80,7 @@ Tiles that none of your units can see are dimmed, and enemies standing on them a
 - A hidden enemy never shows up in highlights, hover text or previews. If you walk into one, the move stops with "Something is in the way".
 - Enemies that move or fight in the fog are not shown, and their moves are skipped quickly.
 - The enemy count at the top (`CPU 4`) still shows how many are left.
+- You can turn fog of war off, and back on, at any time in **Settings** (see below).
 
 ### Tips
 
@@ -127,6 +128,18 @@ More controls:
 A typical turn with the pad: press **NEXT** to select a unit (or move the cursor onto one and press **ACT**), move the cursor to a blue tile or a red enemy to see the path or the hit chance, then press **ACT** again to move or shoot. Press **END TURN** when you are done.
 
 Orders are ignored while the CPU is playing, but you can still pan, zoom and inspect. The keys are all listed in one table, `PAD_BINDINGS` in `src/renderer/input/KeyBindings.ts`, so changing a key changes the game and the on-screen legend together.
+
+---
+
+## Settings
+
+Open **Settings** (the sliders button at the top of the info panel) to change how the game plays:
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Fog of war** | On | Dims the tiles your squad cannot see and hides the enemies standing on them. Off shows the whole battlefield |
+
+Changes apply straight away, even in the middle of a match, and are remembered in your browser (`localStorage`), so they carry over to your next match. Esc or **Done** closes the dialog.
 
 ---
 
@@ -198,6 +211,7 @@ See [`documentation.md`](./documentation.md) for the full MVP specification, arc
 - [x] Zustand game store
 - [x] Console-style layout and controls (D-pad, WATCH / NEXT / BACK / ACT in an upside-down T, END TURN and VIEW, key map)
 - [x] Fog of war (a dimmed layer over unseen tiles, hidden enemies)
+- [x] Settings dialog (fog of war on / off, remembered between visits)
 
 **Next**
 - Sprite art and audio

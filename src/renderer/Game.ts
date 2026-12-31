@@ -169,7 +169,7 @@ export class Game {
   private readonly overlay = new Container();
 
   private readonly controller?: Controller;
-  private readonly fog: boolean;
+  private fog: boolean;
   private readonly onChange?: (snapshot: GameSnapshot) => void;
 
   private input: InputManager | null = null;
@@ -312,6 +312,20 @@ export class Game {
   /** Sends an intent through the same gate as keys and gestures. Safe to call from HUD buttons. */
   dispatch(intent: InputIntent): void {
     this.input?.dispatch(intent);
+  }
+
+  /**
+   * Turns fog of war on or off, live. Safe at any time, even before the scene has
+   * started or while an animation is playing.
+   */
+  setFog(enabled: boolean): void {
+    if (this.fog === enabled) return;
+    this.fog = enabled;
+    if (!this.ready || this.destroyed) return;
+
+    this.updateVision();
+    this.refreshSelection(); // move highlights depend on what the player is allowed to know
+    this.refreshView();
   }
 
   // -------------------------------------------------------------------------
@@ -970,6 +984,8 @@ export class Game {
       this.hiddenIds = new Set();
       this.viewState = this.state;
       this.fogLayer.clear();
+      // Fog may just have been switched off: bring back enemies it was hiding.
+      for (const view of this.views.values()) view.root.visible = true;
       return;
     }
 

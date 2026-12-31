@@ -15,6 +15,7 @@ import {
   selectTurn,
   selectWinner,
 } from '@/store/gameStore';
+import SettingsMenu from './SettingsDialog';
 
 /**
  * The "bottom screen" of the console layout: what is happening and who you
@@ -59,6 +60,7 @@ function Header() {
 
       <div className="flex items-center gap-2">
         <UnitCounts />
+        <SettingsMenu />
         <button type="button" className={SMALL_BUTTON} aria-label="Zoom out" onClick={zoomOut}>
           &minus;
         </button>

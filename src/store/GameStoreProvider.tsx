@@ -4,16 +4,18 @@ import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { createGameStore } from './gameStore';
+import { loadSettings, saveSettings } from './settings';
 import type { GameStore, GameStoreState } from './gameStore';
 
 const GameStoreContext = createContext<GameStore | null>(null);
 
 /**
  * Creates one game store for everything inside it and provides it to the HUD.
- * Mount it around the match screen; each mount gets a fresh store.
+ * Mount it around the match screen; each mount gets a fresh store, which starts
+ * from the settings the player saved earlier and saves any change to them.
  */
 export function GameStoreProvider({ children }: { children: ReactNode }) {
-  const [store] = useState(createGameStore);
+  const [store] = useState(() => createGameStore({ settings: loadSettings(), persist: saveSettings }));
   return <GameStoreContext value={store}>{children}</GameStoreContext>;
 }
 
