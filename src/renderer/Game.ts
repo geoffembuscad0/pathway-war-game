@@ -282,7 +282,7 @@ export class Game {
     this.updateLock();
     this.refreshSelection();
     this.refreshView();
-    void this.showBanner(`Turn ${this.state.turn} \u00b7 Your phase`, COLOR.ally);
+
     if (!this.state.winner) {
       // A resumed match may have been left during the enemy phase.
       if (this.state.activeSide === 'cpu') void this.resumeCpuPhase();
