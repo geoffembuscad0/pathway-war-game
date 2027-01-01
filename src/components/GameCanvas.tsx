@@ -8,6 +8,8 @@ import { GameStoreProvider, useGameStore, useGameStoreApi } from '@/store/GameSt
 import { selectHasSnapshot } from '@/store/gameStore';
 import ControlDeck from './GameController';
 import { GameOver, InfoScreen } from './GameHud';
+import { createInitialState } from '@/engine/GameState';
+import { randomSeed } from '@/renderer/preload';
 
 export interface GameCanvasProps {
   /** Built by the preloader, so the board can draw on the very first frame. */
@@ -53,16 +55,30 @@ function GameScreen({ initialState }: GameCanvasProps) {
 
   // Create and destroy the scene. Strict Mode mounts twice in dev, and Game
   // cleans up safely even if destroyed mid-start.
+  /** The match as it was when the scene was last destroyed. */
+  const saved = useRef<GameSave | null>(null);
+
   useEffect(() => {
     const element = host.current;
     if (!element) return;
 
     const { setSnapshot, attach, detach } = store.getState();
-    const game = new Game({ initialState, controller: new CpuController(), onChange: setSnapshot });
+
+    // Resume an unfinished match. A finished one gets a fresh battle.
+    const finished = Boolean(saved.current?.state.winner);
+    const resume = finished ? null : saved.current;
+
+    const game = new Game({
+      initialState: resume?.state ?? (finished ? createInitialState(randomSeed()) : initialState),
+      squadIds: resume?.squadIds,
+      controller: new CpuController(),
+      onChange: setSnapshot,
+    });
     attach(game);
     void game.mount(element);
 
     return () => {
+      saved.current = game.save();
       game.destroy();
       detach();
     };
