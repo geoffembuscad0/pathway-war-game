@@ -10,6 +10,7 @@ import ControlDeck from './GameController';
 import { GameOver, InfoScreen } from './GameHud';
 import { createInitialState } from '@/engine/GameState';
 import { randomSeed } from '@/renderer/preload';
+import type { GameSave } from '@/renderer/Game';
 
 export interface GameCanvasProps {
   /** Built by the preloader, so the board can draw on the very first frame. */
