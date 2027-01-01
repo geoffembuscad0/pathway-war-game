@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import type { GameState } from '@/engine/types';
 import { preloadGame } from '@/renderer/preload';
@@ -30,8 +30,11 @@ export default function PlayClient() {
   const [session, setSession] = useState<Session | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** Survives a hidden route, so returning to /play does not load a second match. */
+  const loaded = useRef(false);
 
   useEffect(() => {
+    if (loaded.current) return; // returning to /play: keep the session
     let cancelled = false; // Strict Mode runs this effect twice in development
     let Canvas: ComponentType<GameCanvasProps> | null = null;
     const startedAt = performance.now();

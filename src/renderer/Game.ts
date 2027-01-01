@@ -137,6 +137,18 @@ export interface GameOptions {
   onChange?: (snapshot: GameSnapshot) => void;
 }
 
+export interface GameSave {
+  state: GameState;
+  /** Starting squad order, so slots 1 to 4 stay put after a unit dies. */
+  squadIds: string[];
+}
+
+export interface GameOptions {
+  initialState: GameState;
+  squadIds?: string[];
+  // ...the rest unchanged
+}
+
 interface UnitView {
   id: string;
   side: Side;
@@ -151,6 +163,7 @@ interface UnitView {
   maxAp: number;
   overwatch: boolean;
 }
+
 
 type ShotEvent = Extract<GameEvent, { type: 'shot' }>;
 
@@ -213,6 +226,7 @@ export class Game {
     this.fog = options.fog ?? true;
     this.viewState = options.initialState;
     this.onChange = options.onChange;
+    this.squadIds = options.squadIds ?? unitsOf(options.initialState, 'player').map((u) => u.id);
   }
 
   // -------------------------------------------------------------------------
@@ -269,6 +283,21 @@ export class Game {
     this.refreshSelection();
     this.refreshView();
     void this.showBanner(`Turn ${this.state.turn} \u00b7 Your phase`, COLOR.ally);
+    if (!this.state.winner) {
+      // A resumed match may have been left during the enemy phase.
+      if (this.state.activeSide === 'cpu') void this.resumeCpuPhase();
+      else void this.showBanner(`Turn ${this.state.turn} \u00b7 Your phase`, COLOR.ally);
+    }
+  }
+  /** A copy of the match to resume from later. */
+  save(): GameSave {
+    return { state: this.state, squadIds: this.squadIds };
+  }
+
+  private async resumeCpuPhase(): Promise<void> {
+    this.setBusy(true);
+    await this.runCpuPhase();
+    if (!this.destroyed) this.setBusy(false);
   }
 
   destroy(): void {
